@@ -1,14 +1,9 @@
 #![allow(non_snake_case)]
 use dioxus::prelude::*;
 
-fn main() {
-    dioxus_web::launch(App);
-}
+mod logic;
+mod ui;
 
-fn App(cx: Scope) -> Element {
-    cx.render(rsx! {
-        div {
-            h1 {"Hello, world!"}
-        }
-    })
+fn main() {
+    dioxus_web::launch(ui::view);
 }
