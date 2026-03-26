@@ -24,3 +24,106 @@
 .empty {
     visibility: hidden;
 }
+
+.controls-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    /* 3 colonne di bottoni */
+    gap: 15px;
+    margin-top: 30px;
+    padding: 20px;
+    background: #f4f4f4;
+    border-radius: 8px;
+}
+
+.control-group {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+}
+
+.control-group button {
+    width: 50px;
+    height: 30px;
+    cursor: pointer;
+    background: white;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+}
+
+.reset-btn {
+    grid-column: span 3;
+    /* Occupa tutta la riga in fondo */
+    margin-top: 10px;
+    padding: 10px;
+    background: #ff4444;
+    color: white;
+    border: none;
+    border-radius: 4px;
+}
+
+/* 3D views */
+.scene {
+    width: 300px;
+    height: 300px;
+    perspective: 1000px;
+    margin: 50px auto;
+}
+
+/* Il cubo vero e proprio */
+.cube-3d {
+    width: 100%;
+    height: 100%;
+    position: relative;
+    transform-style: preserve-3d;
+    transition: transform 0.1s;
+    /* Movimento fluido durante il trascinamento */
+}
+
+/* Posizionamento delle facce nello spazio */
+.face-3d {
+    position: absolute;
+    width: 300px;
+    height: 300px;
+    border: 2px solid black;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    background: black;
+}
+
+/* Rotazioni e Traslazioni per formare il cubo (150px è metà lato) */
+.face-up {
+    transform: rotateX(90deg) translateZ(150px);
+}
+
+.face-down {
+    transform: rotateX(-90deg) translateZ(150px);
+}
+
+.face-front {
+    transform: rotateY(0deg) translateZ(150px);
+}
+
+.face-back {
+    transform: rotateY(180deg) translateZ(150px);
+}
+
+.face-left {
+    transform: rotateY(-90deg) translateZ(150px);
+}
+
+.face-right {
+    transform: rotateY(90deg) translateZ(150px);
+}
+
+.sticker-3d {
+    border: 2px solid rgba(0, 0, 0, 0.5);
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.sticker-3d:hover {
+    filter: brightness(1.2);
+}

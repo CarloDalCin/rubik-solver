@@ -1,3 +1,5 @@
+use std::ops::{Index, IndexMut};
+
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Color {
     White,  // Top (U)
@@ -21,12 +23,23 @@ impl Color {
         }
     }
 
-    fn iter() -> impl Iterator<Item = Self> {
+    pub fn next(&self) -> Self {
+        match self {
+            Color::White => Color::Yellow,
+            Color::Yellow => Color::Red,
+            Color::Red => Color::Orange,
+            Color::Orange => Color::Green,
+            Color::Green => Color::Blue,
+            Color::Blue => Color::White,
+        }
+    }
+
+    pub fn iter() -> impl Iterator<Item = Self> {
         use Color::*;
         [White, Yellow, Red, Orange, Green, Blue].into_iter()
     }
 
-    fn index(&self) -> usize {
+    pub fn index(&self) -> usize {
         Color::iter().position(|c| c == *self).unwrap()
     }
 }
@@ -35,6 +48,28 @@ impl Color {
 pub enum Direction {
     Clockwise,
     CounterClockwise,
+}
+
+#[repr(usize)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Side {
+    Up = 0,    // Top (U)
+    Down = 1,  // Bottom (D)
+    Front = 2, // Front (F)
+    Back = 3,  // Back (B)
+    Left = 4,  // Left (L)
+    Right = 5, // Right (R)
+}
+
+impl Side {
+    pub fn iter() -> impl Iterator<Item = Self> {
+        use Side::*;
+        [Up, Down, Front, Back, Left, Right].into_iter()
+    }
+
+    pub fn index(&self) -> usize {
+        *self as usize
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -75,53 +110,139 @@ impl Face {
     }
 }
 
+// Struct to abstract the adjacent faces
+struct AdjEdge {
+    side: Side,
+    indices: [usize; 3],
+}
+
 #[derive(Clone)]
 pub struct Cube {
-    pub up: Face,
-    pub down: Face,
-    pub left: Face,
-    pub right: Face,
-    pub front: Face,
-    pub back: Face,
+    pub faces: [Face; 6],
+}
+
+impl Index<Side> for Cube {
+    type Output = Face;
+
+    fn index(&self, side: Side) -> &Self::Output {
+        &self.faces[side.index()]
+    }
+}
+
+impl IndexMut<Side> for Cube {
+    fn index_mut(&mut self, side: Side) -> &mut Self::Output {
+        &mut self.faces[side.index()]
+    }
 }
 
 impl Cube {
     pub fn new() -> Self {
         Self {
-            up: Face::new(Color::White),
-            down: Face::new(Color::Yellow),
-            left: Face::new(Color::Green),
-            right: Face::new(Color::Blue),
-            front: Face::new(Color::Red),
-            back: Face::new(Color::Orange),
+            faces: [
+                Face::new(Color::White),
+                Face::new(Color::Yellow),
+                Face::new(Color::Red),
+                Face::new(Color::Orange),
+                Face::new(Color::Green),
+                Face::new(Color::Blue),
+            ],
         }
     }
 
-    // Esempio: Rotazione della faccia Front (F)
-    pub fn move_f(&mut self) {
-        self.front.rotate(Direction::Clockwise);
-        // Attenzione: quando ruoti una faccia, cambiano anche i bordi delle facce adiacenti!
-        // Questo è il motivo per cui la logica del cubo è complessa.
-        let temp = [self.up.colors[6], self.up.colors[7], self.up.colors[8]];
+    // Helper for rotate()
+    fn rotate_edges(&mut self, side: Side) {
+        let adj = Self::get_adj_edges(side);
 
-        // Up <- Left
-        self.up.colors[6] = self.left.colors[8];
-        self.up.colors[7] = self.left.colors[5];
-        self.up.colors[8] = self.left.colors[2];
+        // Salviamo i colori dell'ultimo bordo (il 4°) per non sovrascriverli
+        let last_colors = [
+            self[adj[3].side].colors[adj[3].indices[0]],
+            self[adj[3].side].colors[adj[3].indices[1]],
+            self[adj[3].side].colors[adj[3].indices[2]],
+        ];
 
-        // Left <- Down
-        self.left.colors[2] = self.down.colors[0];
-        self.left.colors[5] = self.down.colors[1];
-        self.left.colors[8] = self.down.colors[2];
+        // Spostiamo i colori a catena (3 -> 2, 2 -> 1, 1 -> 0)
+        // Usiamo rev() per non sovrascrivere i dati prima di averli spostati
+        for i in (1..4).rev() {
+            let source_side = adj[i - 1].side;
+            let source_indices = adj[i - 1].indices;
+            let target_side = adj[i].side;
+            let target_indices = adj[i].indices;
 
-        // Down <- Right
-        self.down.colors[0] = self.right.colors[6];
-        self.down.colors[1] = self.right.colors[3];
-        self.down.colors[2] = self.right.colors[0];
+            for k in 0..3 {
+                self[target_side].colors[target_indices[k]] =
+                    self[source_side].colors[source_indices[k]];
+            }
+        }
 
-        // Right <- Up
-        self.right.colors[0] = temp[0];
-        self.right.colors[3] = temp[1];
-        self.right.colors[6] = temp[2];
+        // Infine, mettiamo i colori salvati nel primo bordo
+        for k in 0..3 {
+            self[adj[0].side].colors[adj[0].indices[k]] = last_colors[k];
+        }
+    }
+
+    // Rotate the front face 90 degrees
+    pub fn rotate(&mut self, side: Side, direction: Direction) {
+        // 1. Ruota la faccia stessa
+        // 1. Rotate the face itself
+        self[side].rotate(direction);
+
+        // 2. Rotate the adjacent faces
+        let repeat = match direction {
+            Direction::Clockwise => 1,
+            Direction::CounterClockwise => 3,
+        };
+
+        for _ in 0..repeat {
+            self.rotate_edges(side);
+        }
+    }
+
+    // Cycle the color of a square
+    pub fn cycle_color(&mut self, side: Side, index: usize) {
+        self[side].colors[index] = self[side].colors[index].next();
+    }
+
+    // Return the adjacent faces of a given side
+    // helper function
+    #[rustfmt::skip]
+    fn get_adj_edges(side: Side) -> [AdjEdge; 4] {
+        match side {
+            Side::Up => [
+                AdjEdge { side: Side::Back,  indices: [2, 1, 0] },
+                AdjEdge { side: Side::Right, indices: [2, 1, 0] },
+                AdjEdge { side: Side::Front, indices: [2, 1, 0] },
+                AdjEdge { side: Side::Left,  indices: [2, 1, 0] },
+            ],
+            Side::Down => [
+                AdjEdge { side: Side::Front, indices: [6, 7, 8] },
+                AdjEdge { side: Side::Right, indices: [6, 7, 8] },
+                AdjEdge { side: Side::Back,  indices: [6, 7, 8] },
+                AdjEdge { side: Side::Left,  indices: [6, 7, 8] },
+            ],
+            Side::Front => [
+                AdjEdge { side: Side::Up,    indices: [6, 7, 8] },
+                AdjEdge { side: Side::Right, indices: [0, 3, 6] },
+                AdjEdge { side: Side::Down,  indices: [2, 1, 0] },
+                AdjEdge { side: Side::Left,  indices: [8, 5, 2] },
+            ],
+            Side::Back => [
+                AdjEdge { side: Side::Up,    indices: [2, 1, 0] },
+                AdjEdge { side: Side::Left,  indices: [0, 3, 6] },
+                AdjEdge { side: Side::Down,  indices: [6, 7, 8] },
+                AdjEdge { side: Side::Right, indices: [8, 5, 2] },
+            ],
+            Side::Left => [
+                AdjEdge { side: Side::Up,    indices: [0, 3, 6] },
+                AdjEdge { side: Side::Front, indices: [0, 3, 6] },
+                AdjEdge { side: Side::Down,  indices: [0, 3, 6] },
+                AdjEdge { side: Side::Back,  indices: [8, 5, 2] },
+            ],
+            Side::Right => [
+                AdjEdge { side: Side::Up,    indices: [8, 5, 2] },
+                AdjEdge { side: Side::Back,  indices: [0, 3, 6] },
+                AdjEdge { side: Side::Down,  indices: [8, 5, 2] },
+                AdjEdge { side: Side::Front, indices: [8, 5, 2] },
+            ],
+        } 
     }
 }
