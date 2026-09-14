@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useCallback } from 'react';
 import { CubeColor, FaceletState, MoveNotation, SolutionResult } from './types/cube';
 import { SOLVED_FACELETS } from './utils/cubeConstants';
-import { generateScramble, applyMoves } from './utils/cubeState';
+import { generateScramble, applyMove } from './utils/cubeState';
 import { validateCubeState } from './utils/cubeValidator';
 import { solveCube } from './utils/cubeSolver';
 import { Header } from './components/Header';
@@ -10,7 +10,7 @@ import { ColorPickerNet } from './components/ColorPickerNet';
 import { ManualScrambleEditor } from './components/ManualScrambleEditor';
 import { ValidationBadge } from './components/ValidationBadge';
 import { SolverControls } from './components/SolverControls';
-import { Palette, Compass, Sliders, CheckCircle2, Shuffle } from 'lucide-react';
+import { Palette, Compass, Sliders, CheckCircle2, Shuffle, Loader2 } from 'lucide-react';
 
 export default function App() {
   // Base configuration state (54 facelets)
@@ -18,6 +18,8 @@ export default function App() {
   const [selectedColor, setSelectedColor] = useState<CubeColor>('W');
   const [activeTab, setActiveTab] = useState<'editor' | 'scramble' | 'solver'>('editor');
   const [scrambleSequence, setScrambleSequence] = useState<string>('');
+  const [isScrambling, setIsScrambling] = useState<boolean>(false);
+  const [currentScrambleMove, setCurrentScrambleMove] = useState<string>('');
 
   // Solution state & current playback step (0 = initial, 1..N = after move N)
   const [solution, setSolution] = useState<SolutionResult | null>(null);
@@ -39,7 +41,7 @@ export default function App() {
 
   // Handle single facelet color change
   const handleFaceletClick = useCallback((index: number) => {
-    // Reset active solution if modifying colors
+    if (isScrambling) return;
     setSolution(null);
     setCurrentStepIndex(0);
 
@@ -48,47 +50,87 @@ export default function App() {
       next[index] = selectedColor;
       return next;
     });
-  }, [selectedColor]);
+  }, [selectedColor, isScrambling]);
 
-  // Handle random scramble
+  // Animated random scramble execution
   const handleScramble = useCallback(() => {
-    const { scrambleStr, finalState } = generateScramble(22);
+    if (isScrambling) return;
+
+    const { scrambleStr, moves } = generateScramble(18);
     setScrambleSequence(scrambleStr);
-    setBaseFacelets(finalState);
     setSolution(null);
     setCurrentStepIndex(0);
-    setActiveTab('editor');
-  }, []);
+    setIsScrambling(true);
 
-  // Handle manual scramble sequence application
+    let currentState = [...SOLVED_FACELETS];
+    setBaseFacelets(currentState);
+
+    let idx = 0;
+    const interval = setInterval(() => {
+      if (idx < moves.length) {
+        const move = moves[idx];
+        setCurrentScrambleMove(move);
+        currentState = applyMove(currentState, move);
+        setBaseFacelets(currentState);
+        idx++;
+      } else {
+        clearInterval(interval);
+        setIsScrambling(false);
+        setCurrentScrambleMove('');
+      }
+    }, 120); // 120ms move animation tick
+  }, [isScrambling]);
+
+  // Animated manual scramble sequence application
   const handleApplyManualScramble = useCallback((moves: MoveNotation[], scrambleStr: string) => {
-    const finalState = applyMoves(SOLVED_FACELETS, moves);
-    setScrambleSequence(scrambleStr);
-    setBaseFacelets(finalState);
-    setCurrentStepIndex(0);
+    if (isScrambling) return;
 
-    // Auto solve the newly scrambled state
-    const result = solveCube(finalState);
-    setSolution(result);
-    setActiveTab('solver');
-  }, []);
+    setScrambleSequence(scrambleStr);
+    setSolution(null);
+    setCurrentStepIndex(0);
+    setIsScrambling(true);
+
+    let currentState = [...SOLVED_FACELETS];
+    setBaseFacelets(currentState);
+
+    let idx = 0;
+    const interval = setInterval(() => {
+      if (idx < moves.length) {
+        const move = moves[idx];
+        setCurrentScrambleMove(move);
+        currentState = applyMove(currentState, move);
+        setBaseFacelets(currentState);
+        idx++;
+      } else {
+        clearInterval(interval);
+        setIsScrambling(false);
+        setCurrentScrambleMove('');
+
+        // Auto solve state after manual scramble completes
+        const result = solveCube(currentState);
+        setSolution(result);
+        setActiveTab('solver');
+      }
+    }, 120);
+  }, [isScrambling]);
 
   // Handle reset to solved state
   const handleReset = useCallback(() => {
+    if (isScrambling) return;
     setBaseFacelets([...SOLVED_FACELETS]);
     setScrambleSequence('');
     setSolution(null);
     setCurrentStepIndex(0);
-  }, []);
+  }, [isScrambling]);
 
   // Solve execution
   const handleSolve = useCallback(() => {
-    if (!validation.isValid) return;
+    if (!validation.isValid || isScrambling) return;
     const result = solveCube(baseFacelets);
     setSolution(result);
     setCurrentStepIndex(0);
     setActiveTab('solver');
-  }, [baseFacelets, validation]);
+  }, [baseFacelets, validation, isScrambling]);
 
   return (
     <div className="min-h-screen bg-[#0b0f19] text-slate-100 flex flex-col font-sans selection:bg-indigo-500 selection:text-white">
@@ -97,17 +139,23 @@ export default function App() {
         onScramble={handleScramble}
         onReset={handleReset}
         onSolve={handleSolve}
-        isSolvable={validation.isValid}
+        isSolvable={validation.isValid && !isScrambling}
       />
 
       {/* Main Content Area */}
       <main className="max-w-7xl mx-auto w-full flex-1 p-4 sm:p-6 lg:p-8 flex flex-col gap-6">
-        {/* Scramble sequence banner if generated */}
+        {/* Scramble sequence banner if generated or animating */}
         {scrambleSequence && (
           <div className="bg-indigo-950/40 border border-indigo-500/30 rounded-2xl p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs backdrop-blur-md">
             <div className="flex items-center gap-2">
-              <Compass className="w-4 h-4 text-indigo-400 shrink-0" />
-              <span className="font-semibold text-indigo-200">Sequenza Mescolamento Attiva:</span>
+              {isScrambling ? (
+                <Loader2 className="w-4 h-4 text-indigo-400 animate-spin shrink-0" />
+              ) : (
+                <Compass className="w-4 h-4 text-indigo-400 shrink-0" />
+              )}
+              <span className="font-semibold text-indigo-200">
+                {isScrambling ? `Mescolamento in corso... Mossa: ${currentScrambleMove}` : 'Sequenza Mescolamento Attiva:'}
+              </span>
             </div>
             <code className="font-mono text-indigo-300 bg-slate-950/80 px-3 py-1 rounded-lg border border-slate-800 tracking-wide overflow-x-auto max-w-full">
               {scrambleSequence}
@@ -128,7 +176,7 @@ export default function App() {
             </div>
 
             {/* Solver Player Controls */}
-            {solution && solution.isSolvable && (
+            {solution && solution.isSolvable && !isScrambling && (
               <SolverControls
                 solution={solution}
                 currentStepIndex={currentStepIndex}
@@ -144,6 +192,7 @@ export default function App() {
             <div className="flex bg-slate-900/90 p-1.5 rounded-2xl border border-slate-800 gap-1">
               <button
                 onClick={() => setActiveTab('editor')}
+                disabled={isScrambling}
                 className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-semibold transition-all ${
                   activeTab === 'editor'
                     ? 'bg-indigo-600 text-white shadow-md'
@@ -154,6 +203,7 @@ export default function App() {
               </button>
               <button
                 onClick={() => setActiveTab('scramble')}
+                disabled={isScrambling}
                 className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-semibold transition-all ${
                   activeTab === 'scramble'
                     ? 'bg-indigo-600 text-white shadow-md'
@@ -167,7 +217,7 @@ export default function App() {
                   if (validation.isValid && !solution) handleSolve();
                   setActiveTab('solver');
                 }}
-                disabled={!validation.isValid}
+                disabled={!validation.isValid || isScrambling}
                 className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-semibold transition-all ${
                   activeTab === 'solver'
                     ? 'bg-indigo-600 text-white shadow-md'

@@ -8,6 +8,7 @@ interface Cube3DProps {
   facelets: FaceletState;
   selectedColor?: CubeColor;
   onStickerClick?: (index: number) => void;
+  animatingMove?: string | null;
 }
 
 // Map facelet index to position in 3x3 grid (-1, 0, 1) and normal direction vector
@@ -91,18 +92,17 @@ export const Cube3D: React.FC<Cube3DProps> = ({ facelets, onStickerClick }) => {
       const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
       camera.position.set(4.5, 4, 6);
 
-      // WebGL Renderer setup with fallback
+      // WebGL Renderer setup
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
       renderer.setSize(width, height);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-      // Clear previous canvas if any exists
       container.innerHTML = '';
       container.appendChild(renderer.domElement);
 
-      // Controls
+      // Orbit Controls
       controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = true;
       controls.dampingFactor = 0.05;
@@ -110,16 +110,16 @@ export const Cube3D: React.FC<Cube3DProps> = ({ facelets, onStickerClick }) => {
       controls.minDistance = 3.5;
       controls.maxDistance = 10;
 
-      // Lights
-      const ambientLight = new THREE.AmbientLight(0xffffff, 1.3);
+      // Studio Lighting
+      const ambientLight = new THREE.AmbientLight(0xffffff, 1.4);
       scene.add(ambientLight);
 
-      const dirLight1 = new THREE.DirectionalLight(0xffffff, 1.8);
+      const dirLight1 = new THREE.DirectionalLight(0xffffff, 1.6);
       dirLight1.position.set(8, 12, 10);
       dirLight1.castShadow = true;
       scene.add(dirLight1);
 
-      const dirLight2 = new THREE.DirectionalLight(0xffffff, 0.6);
+      const dirLight2 = new THREE.DirectionalLight(0xffffff, 0.5);
       dirLight2.position.set(-8, -8, -10);
       scene.add(dirLight2);
 
@@ -127,21 +127,22 @@ export const Cube3D: React.FC<Cube3DProps> = ({ facelets, onStickerClick }) => {
       const cubeGroup = new THREE.Group();
       scene.add(cubeGroup);
 
-      // Dark plastic body material
+      // Dark plastic body material for inner cubie core
       const bodyMaterial = new THREE.MeshStandardMaterial({
         color: 0x111827,
-        roughness: 0.4,
-        metalness: 0.1
+        roughness: 0.6,
+        metalness: 0.05
       });
 
-      const boxGeo = new THREE.BoxGeometry(0.96, 0.96, 0.96);
+      // Cubie geometry: size 0.94 with 1.0 spacing prevents any z-fighting
+      const boxGeo = new THREE.BoxGeometry(0.94, 0.94, 0.94);
 
       // Create 27 cubie meshes
       for (let x = -1; x <= 1; x++) {
         for (let y = -1; y <= 1; y++) {
           for (let z = -1; z <= 1; z++) {
             const cubieMesh = new THREE.Mesh(boxGeo, bodyMaterial);
-            cubieMesh.position.set(x * 1.01, y * 1.01, z * 1.01);
+            cubieMesh.position.set(x * 1.0, y * 1.0, z * 1.0);
             cubieMesh.castShadow = true;
             cubieMesh.receiveShadow = true;
             cubeGroup.add(cubieMesh);
@@ -149,28 +150,34 @@ export const Cube3D: React.FC<Cube3DProps> = ({ facelets, onStickerClick }) => {
         }
       }
 
-      // Create 54 facelet sticker meshes
-      const planeGeo = new THREE.PlaneGeometry(0.86, 0.86);
+      // Create 54 facelet sticker plane meshes
+      const planeGeo = new THREE.PlaneGeometry(0.84, 0.84);
 
       for (let i = 0; i < 54; i++) {
         const info = getFaceletInfo(i);
         const hexColor = CUBE_COLOR_HEX[facelets[i]] || '#FFFFFF';
+
+        // PolygonOffset guarantees sticker planes render 100% cleanly in front of cubie faces
         const stickerMat = new THREE.MeshStandardMaterial({
           color: new THREE.Color(hexColor),
-          roughness: 0.2,
-          metalness: 0.1,
-          side: THREE.DoubleSide
+          roughness: 0.15,
+          metalness: 0.0,
+          side: THREE.DoubleSide,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2
         });
         materialsRef.current[i] = stickerMat;
 
         const stickerMesh = new THREE.Mesh(planeGeo, stickerMat);
         stickerMesh.userData = { faceletIndex: i };
 
-        const offsetFactor = 0.49;
+        // Position sticker plane floating 0.008 units above cubie surface (0.470 + 0.008 = 0.478)
+        const offsetFactor = 0.478;
         stickerMesh.position.set(
-          info.x * 1.01 + info.normal.x * offsetFactor,
-          info.y * 1.01 + info.normal.y * offsetFactor,
-          info.z * 1.01 + info.normal.z * offsetFactor
+          info.x * 1.0 + info.normal.x * offsetFactor,
+          info.y * 1.0 + info.normal.y * offsetFactor,
+          info.z * 1.0 + info.normal.z * offsetFactor
         );
 
         if (info.normal.x === 1) stickerMesh.rotation.y = Math.PI / 2;
@@ -205,7 +212,7 @@ export const Cube3D: React.FC<Cube3DProps> = ({ facelets, onStickerClick }) => {
 
       renderer.domElement.addEventListener('pointerdown', handlePointerDown);
 
-      // Resize observer to handle dynamic layout shifts seamlessly
+      // Resize observer
       const updateDimensions = () => {
         if (!container || !renderer) return;
         const w = getWidth();
@@ -222,7 +229,7 @@ export const Cube3D: React.FC<Cube3DProps> = ({ facelets, onStickerClick }) => {
       });
       resizeObserver.observe(container);
 
-      // Animation loop with safe exception handling
+      // Animation loop
       const animate = () => {
         animId = requestAnimationFrame(animate);
         if (controls) controls.update();
