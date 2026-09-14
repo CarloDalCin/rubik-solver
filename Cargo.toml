@@ -1,8 +1,0 @@
-[package]
-name = "rubik-solver"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
-dioxus = "0.4"
-dioxus-web = "0.4"
