@@ -774,7 +774,7 @@ dialog::backdrop {
   gap: 0.45rem;
 }
 
-@container panel (inline-size > 380px) {
+@container panel (inline-size > 470px) {
   .palette-row {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }

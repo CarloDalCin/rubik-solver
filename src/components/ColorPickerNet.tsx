@@ -90,7 +90,7 @@ export const ColorPickerNet: React.FC<ColorPickerNetProps> = ({
                 className="palette-swatch"
                 style={{ backgroundColor: CUBE_COLOR_HEX[col] }}
               />
-              <span>{CUBE_COLOR_NAMES[col].slice(0, 5)}</span>
+              <span>{CUBE_COLOR_NAMES[col]}</span>
               <span className={`palette-count ${isExact ? 'is-ok' : 'is-off'}`}>
                 {count}/9
               </span>

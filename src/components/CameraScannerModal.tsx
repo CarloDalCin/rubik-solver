@@ -492,7 +492,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
             title="Carica una foto della faccia"
           >
             <Upload className="w-4 h-4" aria-hidden="true" />
-            <span className="hide-xs">Foto</span>
+            <span className="hide-xs">Carica Foto</span>
           </button>
           <input
             ref={fileInputRef}

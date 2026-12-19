@@ -25,7 +25,7 @@ export const ValidationBadge: React.FC<ValidationBadgeProps> = ({ validation, co
           {!compact && (
             <div className="validation-sub">
               {isValid
-                ? 'Tutti gli invariant algebrici (colori, centri SO(3), torsioni e parità) sono soddisfatti.'
+                ? 'Tutti gli invarianti algebrici (colori, centri SO(3), torsioni e parità) sono soddisfatti.'
                 : `${errors.length} problem${errors.length === 1 ? 'a' : 'i'} rilevati nello stato attuale.`}
             </div>
           )}
