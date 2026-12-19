@@ -1,0 +1,80 @@
+name: Build & Release Android APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create or update"
+        required: false
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ensure Android SDK 35 & Build Tools 35.0.0
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Install Native Shell (nsh) and Android runtime
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/nsh" component add android
+
+      - name: Type-check, package, and verify Android APK
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="${INPUT_TAG:-v1.0.0}"
+          fi
+          echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+
+          "$HOME/.local/bin/nsh" check nsh-app/App.tsx
+          "$HOME/.local/bin/nsh" package --target android --out .nsh/out
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose ".nsh/out/Rubik Solver 3D.apk"
+
+          APK_NAME="rubik-solver-3d-${TAG}-android.apk"
+          cp ".nsh/out/Rubik Solver 3D.apk" "${APK_NAME}"
+          echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
+          ls -lh "${APK_NAME}"
+
+      - name: Publish GitHub Release with APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" "${APK_NAME}" --clobber
+          else
+            printf '%s\n' \
+              "## Novità ${RELEASE_TAG}" \
+              "" \
+              "- **App nativa con [Native Shell (\`nsh\`)](https://nsh.dev/)**: design nativo Android (Material 3 Navigation Bar, ripple, BackHandler, Haptics) e iOS (UITabBar / Liquid Glass, UIKit Haptics), più fallback responsive Web & Desktop." \
+              "- **Cubo 3D nativo su \`<Canvas>\`** guidato dal motore di algebra lineare \`SO(3)\` (\`FACELET_GEOMETRY\` e \`MOVE_TRANSFORMS\`), con rotazione touch, tap-to-paint e freccia curva sulla mossa successiva." \
+              "- **Scansione fotocamera e foto con frecce direzionali overlay**: guida passo-passo tra le 6 facce (\`F → R → B → L → U → D\`) con riferimento a faccia precedente (**Prec**), successiva (**Pross**), 4 bordi colore adiacenti, pulsanti \`Ruota foto -90°\` / \`+90°\` e riparazione automatica \`autoOrientScannedFaces\`." \
+              "- **Risolutore Two-Phase di Kociemba ottimizzato per QuickJS**: generazione asincrona a chunk senza allocazioni heap per rispettare il budget runtime mobile." \
+              "" \
+              "### Dettagli APK Android" \
+              "- **Package ID**: \`com.carlodalcin.rubiksolver\`" \
+              "- **Architetture**: \`arm64-v8a\`, \`armeabi-v7a\`" \
+              "- **Android**: minSdk 26 (Android 8.0+) · targetSdk 35 (Android 15)" \
+              "- **Permessi**: \`CAMERA\` per scansione fotocamera locale" \
+              "- **Firma**: APK Signature Scheme v2/v3 verificata (debug key per installazione diretta / sideload)" \
+              > /tmp/release-notes.md
+            gh release create "${RELEASE_TAG}" "${APK_NAME}" \
+              --title "Rubik Solver 3D ${RELEASE_TAG} — Android APK (Native Shell)" \
+              --notes-file /tmp/release-notes.md
+          fi
