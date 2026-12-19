@@ -1,6 +1,6 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App';
+import App from './App.tsx';
 import './index.css';
 
 interface Props {
@@ -15,7 +15,7 @@ interface State {
 class ErrorBoundary extends Component<Props, State> {
   public state: State = {
     hasError: false,
-    error: null
+    error: null,
   };
 
   public static getDerivedStateFromError(error: Error): State {
@@ -23,26 +23,37 @@ class ErrorBoundary extends Component<Props, State> {
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('Uncaught error in Rubik Solver App:', error, errorInfo);
+    console.error('ErrorBoundary caught an error:', error, errorInfo);
   }
 
   public render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#0b0f19] text-slate-100 flex items-center justify-center p-6">
-          <div className="bg-slate-900 border border-slate-800 p-8 rounded-2xl max-w-md w-full flex flex-col items-center text-center gap-4 shadow-2xl">
-            <div className="w-12 h-12 rounded-full bg-rose-500/20 text-rose-400 flex items-center justify-center text-2xl font-bold">
-              ⚠️
-            </div>
-            <h2 className="text-lg font-bold text-white">Si è verificato un errore improvviso</h2>
-            <p className="text-xs text-slate-400">
+        <div
+          style={{
+            minHeight: '100dvh',
+            display: 'grid',
+            placeItems: 'center',
+            padding: '1.5rem',
+            background: 'var(--bg-canvas)',
+          }}
+        >
+          <div
+            className="panel-card"
+            style={{ maxWidth: '420px', width: '100%', textAlign: 'center', alignItems: 'center' }}
+          >
+            <h2 style={{ fontSize: '1.1rem', fontWeight: 700 }}>
+              Si è verificato un errore improvviso
+            </h2>
+            <p className="subtle-note">
               {this.state.error?.message || 'Errore durante il caricamento dei componenti.'}
             </p>
             <button
+              type="button"
               onClick={() => window.location.reload()}
-              className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs transition-all shadow-lg mt-2"
+              className="btn btn-primary btn-lg"
             >
-              🔄 Ricarica Applicazione
+              Ricarica Applicazione
             </button>
           </div>
         </div>

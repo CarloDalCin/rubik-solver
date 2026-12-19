@@ -1,68 +1,54 @@
 import React from 'react';
+import { CheckCircle2, AlertCircle, AlertTriangle } from 'lucide-react';
 import { ValidationResult } from '../types/cube';
-import { CheckCircle2, AlertTriangle, AlertCircle } from 'lucide-react';
 
 interface ValidationBadgeProps {
   validation: ValidationResult;
+  compact?: boolean;
 }
 
-export const ValidationBadge: React.FC<ValidationBadgeProps> = ({ validation }) => {
+export const ValidationBadge: React.FC<ValidationBadgeProps> = ({ validation, compact = false }) => {
   const { isValid, errors, warnings } = validation;
 
   return (
-    <div className="w-full flex flex-col gap-2">
-      {/* Header Badge */}
-      <div
-        className={`flex items-center gap-2.5 px-4 py-3 rounded-xl border font-medium text-sm transition-all shadow-md ${
-          isValid
-            ? 'bg-emerald-950/50 text-emerald-300 border-emerald-500/40 shadow-emerald-950/20'
-            : 'bg-rose-950/50 text-rose-300 border-rose-500/40 shadow-rose-950/20'
-        }`}
-      >
+    <div className={`validation-card ${isValid ? 'is-valid' : 'is-invalid'}`} role="status" aria-live="polite">
+      <div className="validation-head">
         {isValid ? (
-          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+          <CheckCircle2 className="w-5 h-5 icon-ok" aria-hidden="true" />
         ) : (
-          <AlertCircle className="w-5 h-5 text-rose-400 shrink-0" />
+          <AlertCircle className="w-5 h-5 icon-danger" aria-hidden="true" />
         )}
         <div className="flex-1">
-          <div className="font-bold tracking-wide uppercase text-xs">
-            {isValid ? 'Configurazione Valida' : 'Configurazione Invalida'}
+          <div className="validation-title">
+            {isValid ? 'Cubo valido e risolvibile' : 'Configurazione non valida'}
           </div>
-          <div className="text-xs opacity-90 font-normal">
-            {isValid
-              ? 'Il cubo ha uno stato fisico valido e può essere risolto!'
-              : `Rilevati ${errors.length} problemi nello stato del cubo.`}
-          </div>
+          {!compact && (
+            <div className="validation-sub">
+              {isValid
+                ? 'Tutti gli invariant algebrici (colori, centri SO(3), torsioni e parità) sono soddisfatti.'
+                : `${errors.length} problem${errors.length === 1 ? 'a' : 'i'} rilevati nello stato attuale.`}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Errors list */}
       {errors.length > 0 && (
-        <div className="bg-rose-950/30 border border-rose-900/50 rounded-xl p-3 flex flex-col gap-1.5 text-xs text-rose-200">
-          <div className="font-semibold flex items-center gap-1.5 text-rose-400">
-            <AlertCircle className="w-4 h-4" /> Diagnostica Errori:
-          </div>
-          <ul className="list-disc list-inside space-y-1 text-[11px] opacity-90 pl-1">
-            {errors.map((err, idx) => (
-              <li key={idx} className="leading-relaxed">
-                {err}
-              </li>
-            ))}
-          </ul>
-        </div>
+        <ul className="validation-list">
+          {(compact ? errors.slice(0, 2) : errors).map((err, idx) => (
+            <li key={idx}>{err}</li>
+          ))}
+        </ul>
       )}
 
-      {/* Warnings list */}
-      {warnings.length > 0 && (
-        <div className="bg-amber-950/30 border border-amber-900/50 rounded-xl p-3 flex flex-col gap-1.5 text-xs text-amber-200">
-          <div className="font-semibold flex items-center gap-1.5 text-amber-400">
-            <AlertTriangle className="w-4 h-4" /> Avvisi:
+      {!compact && warnings.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem', fontWeight: 600, color: '#fbbf24' }}>
+            <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+            Avviso
           </div>
-          <ul className="list-disc list-inside space-y-1 text-[11px] opacity-90 pl-1">
+          <ul className="validation-warn-list">
             {warnings.map((warn, idx) => (
-              <li key={idx} className="leading-relaxed">
-                {warn}
-              </li>
+              <li key={idx}>{warn}</li>
             ))}
           </ul>
         </div>

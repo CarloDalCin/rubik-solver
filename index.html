@@ -3,14 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <meta name="theme-color" content="#0f172a" />
-    <meta name="description" content="Risolutore 3D per Cubo di Rubik con algoritmo step-by-step ed editor di colori installabile PWA" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0c0f14" />
+    <meta
+      name="description"
+      content="Risolutore 3D per Cubo di Rubik con algoritmo Kociemba Two-Phase, scanner fotocamera, algebra lineare SO(3) e modalità semplificata per smartphone."
+    />
     <link rel="manifest" href="/manifest.json" />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-    <title>Rubik 3D Solver - Risolutore ed Editor Cubo di Rubik</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <title>Rubik 3D Solver — Risolutore, Scanner &amp; Algebra Lineare</title>
   </head>
   <body>
     <div id="root"></div>
@@ -18,11 +24,8 @@
     <script>
       if ('serviceWorker' in navigator) {
         if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
-          // Unregister service worker during local development to prevent caching issues
           navigator.serviceWorker.getRegistrations().then((registrations) => {
-            for (let reg of registrations) {
-              reg.unregister();
-            }
+            for (const reg of registrations) reg.unregister();
           });
         } else {
           window.addEventListener('load', () => {

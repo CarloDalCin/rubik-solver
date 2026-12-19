@@ -1,6 +1,13 @@
-import React from 'react';
-import { CubeColor, FaceletState } from '../types/cube';
-import { CUBE_COLOR_HEX, CUBE_COLOR_NAMES } from '../utils/cubeConstants';
+import React, { useState } from 'react';
+import { ChevronLeft, ChevronRight, Grid, LayoutGrid } from 'lucide-react';
+import { CubeColor, Face, FaceletState } from '../types/cube';
+import {
+  CUBE_COLOR_HEX,
+  CUBE_COLOR_NAMES,
+  FACE_NAMES,
+  FACE_OFFSETS,
+  FACE_SHORT_NAMES,
+} from '../utils/cubeConstants';
 
 interface ColorPickerNetProps {
   facelets: FaceletState;
@@ -8,107 +15,190 @@ interface ColorPickerNetProps {
   onSelectColor: (color: CubeColor) => void;
   onFaceletClick: (index: number) => void;
   colorCounts: Record<CubeColor, number>;
+  defaultView?: 'single' | 'net';
 }
+
+const COLORS: CubeColor[] = ['W', 'Y', 'G', 'B', 'O', 'R'];
+const SINGLE_FACE_ORDER: Face[] = ['F', 'R', 'B', 'L', 'U', 'D'];
 
 export const ColorPickerNet: React.FC<ColorPickerNetProps> = ({
   facelets,
   selectedColor,
   onSelectColor,
   onFaceletClick,
-  colorCounts
+  colorCounts,
+  defaultView = 'net',
 }) => {
-  const colors: CubeColor[] = ['W', 'Y', 'G', 'B', 'O', 'R'];
+  const [viewMode, setViewMode] = useState<'single' | 'net'>(defaultView);
+  const [activeFaceIdx, setActiveFaceIdx] = useState(0);
 
-  // Render a 3x3 grid for a single face starting at startIndex
-  const renderFaceGrid = (faceLabel: string, startIndex: number) => {
-    const grid = [];
-    for (let r = 0; r < 3; r++) {
-      for (let c = 0; c < 3; c++) {
-        const idx = startIndex + r * 3 + c;
-        const color = facelets[idx];
-        const isCenter = r === 1 && c === 1;
+  const activeFace = SINGLE_FACE_ORDER[activeFaceIdx];
+  const activeOffset = FACE_OFFSETS[activeFace];
 
-        grid.push(
-          <button
-            key={idx}
-            onClick={() => onFaceletClick(idx)}
-            className={`w-7 h-7 sm:w-8 sm:h-8 rounded-md transition-transform transform active:scale-90 border border-black/40 flex items-center justify-center font-bold text-[10px] shadow-sm relative ${
-              isCenter ? 'ring-2 ring-white/60 cursor-pointer' : 'hover:scale-105'
-            }`}
-            style={{ backgroundColor: CUBE_COLOR_HEX[color] || '#FFFFFF' }}
-            title={`Faccetta #${idx + 1} (${color})`}
-          >
-            {isCenter && <span className="text-[9px] bg-black/60 text-white px-1 rounded font-mono">C</span>}
-          </button>
-        );
-      }
-    }
-
+  const renderNetFace = (face: Face, gridColumn: number, gridRow: number) => {
+    const startIndex = FACE_OFFSETS[face];
     return (
-      <div className="flex flex-col items-center bg-slate-900/80 p-2.5 rounded-xl border border-slate-800 shadow-md">
-        <span className="text-[11px] font-semibold text-slate-200 mb-1.5 text-center">{faceLabel}</span>
-        <div className="grid grid-cols-3 gap-1 bg-slate-950 p-1.5 rounded-lg border border-slate-800">
-          {grid}
+      <div
+        key={face}
+        className="net-face-box"
+        style={{ gridColumn, gridRow }}
+      >
+        <span className="net-face-label">
+          {face} · {FACE_SHORT_NAMES[face]}
+        </span>
+        <div className="net-face-grid">
+          {Array.from({ length: 9 }, (_, i) => {
+            const idx = startIndex + i;
+            const color = facelets[idx] || 'W';
+            const isCenter = i === 4;
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => onFaceletClick(idx)}
+                className={`net-cell ${isCenter ? 'is-center' : ''}`}
+                style={{ backgroundColor: CUBE_COLOR_HEX[color] }}
+                aria-label={`${face} faccetta ${i + 1}: ${CUBE_COLOR_NAMES[color]}`}
+                title={`${face}${i + 1} (${CUBE_COLOR_NAMES[color]})`}
+              >
+                {isCenter && <span className="net-cell-tag">{face}</span>}
+              </button>
+            );
+          })}
         </div>
       </div>
     );
   };
 
   return (
-    <div className="flex flex-col gap-4 w-full">
-      {/* Palette Selector */}
-      <div className="flex flex-col gap-2">
-        <label className="text-xs font-semibold text-slate-300">Seleziona Colore Tavolozza:</label>
-        <div className="flex flex-wrap gap-2 items-center justify-between bg-slate-900/90 p-2.5 rounded-xl border border-slate-800">
-          {colors.map((col) => {
-            const count = colorCounts[col] || 0;
-            const isSelected = selectedColor === col;
-            const isExact = count === 9;
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+      {/* Palette */}
+      <div className="palette-row" role="group" aria-label="Tavolozza colori">
+        {COLORS.map((col) => {
+          const count = colorCounts[col] || 0;
+          const isSelected = selectedColor === col;
+          const isExact = count === 9;
+          return (
+            <button
+              key={col}
+              type="button"
+              onClick={() => onSelectColor(col)}
+              className={`palette-chip ${isSelected ? 'is-selected' : ''}`}
+              aria-pressed={isSelected}
+            >
+              <span
+                className="palette-swatch"
+                style={{ backgroundColor: CUBE_COLOR_HEX[col] }}
+              />
+              <span>{CUBE_COLOR_NAMES[col].slice(0, 5)}</span>
+              <span className={`palette-count ${isExact ? 'is-ok' : 'is-off'}`}>
+                {count}/9
+              </span>
+            </button>
+          );
+        })}
+      </div>
 
-            return (
+      {/* View Toggle: Single Face (touch friendly) vs Full 2D Net */}
+      <div className="editor-view-toggle">
+        <span className="subtle-note">
+          {viewMode === 'single' ? 'Tocca le celle della faccia selezionata' : 'Sviluppo piano U-L-F-R-B-D'}
+        </span>
+        <div className="mode-switch" role="group" aria-label="Modalità editor colori">
+          <button
+            type="button"
+            className={`mode-switch-btn ${viewMode === 'single' ? 'is-active' : ''}`}
+            onClick={() => setViewMode('single')}
+          >
+            <Grid className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Faccia</span>
+          </button>
+          <button
+            type="button"
+            className={`mode-switch-btn ${viewMode === 'net' ? 'is-active' : ''}`}
+            onClick={() => setViewMode('net')}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Rete 2D</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Single Face View */}
+      {viewMode === 'single' && (
+        <div className="single-face-editor">
+          <div className="single-face-nav">
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setActiveFaceIdx((i) => (i - 1 + SINGLE_FACE_ORDER.length) % SINGLE_FACE_ORDER.length)}
+              aria-label="Faccia precedente"
+            >
+              <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+            </button>
+            <span className="single-face-title">{FACE_NAMES[activeFace]}</span>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setActiveFaceIdx((i) => (i + 1) % SINGLE_FACE_ORDER.length)}
+              aria-label="Faccia successiva"
+            >
+              <ChevronRight className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="single-face-grid">
+            {Array.from({ length: 9 }, (_, i) => {
+              const idx = activeOffset + i;
+              const color = facelets[idx] || 'W';
+              const isCenter = i === 4;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => onFaceletClick(idx)}
+                  className={`single-face-cell ${isCenter ? 'is-center' : ''}`}
+                  style={{ backgroundColor: CUBE_COLOR_HEX[color] }}
+                  aria-label={`${activeFace} faccetta ${i + 1}: ${CUBE_COLOR_NAMES[color]}`}
+                >
+                  {isCenter ? <span className="sticker-tag">{activeFace}</span> : null}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="scanner-face-pills" style={{ width: '100%' }}>
+            {SINGLE_FACE_ORDER.map((f, idx) => (
               <button
-                key={col}
-                onClick={() => onSelectColor(col)}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                  isSelected
-                    ? 'ring-2 ring-indigo-500 scale-105 shadow-lg bg-slate-800 text-white'
-                    : 'bg-slate-950/60 text-slate-400 hover:text-white hover:bg-slate-800'
-                }`}
+                key={f}
+                type="button"
+                className={`face-pill ${idx === activeFaceIdx ? 'is-current' : ''}`}
+                onClick={() => setActiveFaceIdx(idx)}
               >
                 <span
-                  className="w-4 h-4 rounded-full border border-black/30 shadow-inner inline-block"
-                  style={{ backgroundColor: CUBE_COLOR_HEX[col] }}
+                  className="color-dot-xs"
+                  style={{ backgroundColor: CUBE_COLOR_HEX[facelets[FACE_OFFSETS[f] + 4]] }}
                 />
-                <span>{CUBE_COLOR_NAMES[col]}</span>
-                <span
-                  className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
-                    isExact ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-300'
-                  }`}
-                >
-                  {count}/9
-                </span>
+                <span>{f}</span>
               </button>
-            );
-          })}
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* 2D Net Grid Layout (U, L, F, R, B, D) */}
-      <div className="flex flex-col items-center justify-center gap-2 py-2 overflow-x-auto">
-        {/* Top: U face (White) */}
-        <div className="flex justify-center">{renderFaceGrid('U - Superiore (Bianco)', 0)}</div>
-
-        {/* Middle row: L (Orange), F (Green), R (Red), B (Blue) */}
-        <div className="flex gap-2 justify-center flex-wrap sm:flex-nowrap">
-          {renderFaceGrid('L - Sinistra (Arancione)', 36)}
-          {renderFaceGrid('F - Frontale (Verde)', 18)}
-          {renderFaceGrid('R - Destra (Rosso)', 9)}
-          {renderFaceGrid('B - Posteriore (Blu)', 45)}
+      {/* Full 2D Cross Net View */}
+      {viewMode === 'net' && (
+        <div className="net-scroll" role="region" aria-label="Rete 2D del cubo" tabIndex={0}>
+          <div className="net-layout">
+            {renderNetFace('U', 2, 1)}
+            {renderNetFace('L', 1, 2)}
+            {renderNetFace('F', 2, 2)}
+            {renderNetFace('R', 3, 2)}
+            {renderNetFace('B', 4, 2)}
+            {renderNetFace('D', 2, 3)}
+          </div>
         </div>
-
-        {/* Bottom: D face (Yellow) */}
-        <div className="flex justify-center">{renderFaceGrid('D - Inferiore (Giallo)', 27)}</div>
-      </div>
+      )}
     </div>
   );
 };
