@@ -1,0 +1,15 @@
+{
+  "extends": "./.nsh/tsconfig.json",
+  "include": [
+    "./**/*.ts",
+    "./**/*.tsx",
+    "../src/types/cube.ts",
+    "../src/utils/cubeConstants.ts",
+    "../src/utils/cubeState.ts",
+    "../src/utils/cubeValidator.ts",
+    "../src/utils/cubeSolver.ts",
+    "../src/utils/kociembaSolver.ts",
+    "../src/utils/linearAlgebra.ts",
+    "../src/utils/scanOrientation.ts"
+  ]
+}

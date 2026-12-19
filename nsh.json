@@ -1,0 +1,24 @@
+{
+  "name": "Rubik Solver 3D",
+  "id": "com.carlodalcin.rubiksolver",
+  "version": "1.0.0",
+  "build": 1,
+  "entry": "nsh-app/App.tsx",
+  "theme": "nsh-app/theme.json",
+  "icon": "nsh-app/assets/icon.png",
+  "appearance": "system",
+  "statusBar": {
+    "foreground": "auto"
+  },
+  "android": {
+    "targetSdk": 35,
+    "minSdk": 26,
+    "permissions": ["CAMERA"]
+  },
+  "ios": {
+    "infoPlist": {
+      "NSCameraUsageDescription": "Usa la fotocamera per scansionare le 6 facce del Cubo di Rubik.",
+      "NSPhotoLibraryUsageDescription": "Consente di scegliere le foto delle facce del cubo dalla galleria."
+    }
+  }
+}

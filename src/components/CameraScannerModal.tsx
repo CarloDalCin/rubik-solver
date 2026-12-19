@@ -5,21 +5,32 @@ import {
   ChevronLeft,
   ChevronRight,
   RefreshCw,
+  RotateCcw,
+  RotateCw,
   Upload,
   X,
   AlertCircle,
   Sparkles,
+  ArrowLeft,
+  ArrowRight,
+  ArrowDown,
+  ArrowUp,
+  Wand2,
 } from 'lucide-react';
 import { CubeColor, Face, FaceletState } from '../types/cube';
 import { CUBE_COLOR_HEX, CUBE_COLOR_NAMES, FACE_OFFSETS, FACE_SHORT_NAMES } from '../utils/cubeConstants';
 import {
+  autoOrientScannedFaces,
   classifyCapturedFaces,
   classifyCellLive,
   LabColor,
+  rotateFaceGridCW,
   sampleFaceGridFromImageSource,
   SCAN_FACE_EXPECTED_CENTER,
   SCAN_FACE_ORDER,
+  SCAN_STEPS,
   STANDARD_CUBE_LAB,
+  TurnDirection,
 } from '../utils/colorClassifier';
 import { validateCubeState } from '../utils/cubeValidator';
 
@@ -29,16 +40,22 @@ interface CameraScannerModalProps {
   onApplyScannedState: (state: FaceletState, autoSolve?: boolean) => void;
 }
 
-const GUIDE_HINTS: Record<Face, string> = {
-  F: 'Tieni il cubo con il centro VERDE davanti e il BIANCO in alto.',
-  R: 'Ruota il cubo verso sinistra per mostrare la faccia ROSSA (BIANCO sempre in alto).',
-  B: 'Ruota ancora verso sinistra per mostrare la faccia BLU (BIANCO sempre in alto).',
-  L: 'Ruota ancora verso sinistra per mostrare la faccia ARANCIONE (BIANCO sempre in alto).',
-  U: 'Torna al VERDE davanti, poi inclina verso il basso per mostrare la faccia BIANCA.',
-  D: 'Dal VERDE davanti, inclina verso l’alto per mostrare la faccia GIALLA.',
-};
-
 const PALETTE: CubeColor[] = ['W', 'Y', 'G', 'B', 'O', 'R'];
+
+const renderTurnArrow = (dir: TurnDirection, className = 'w-5 h-5') => {
+  switch (dir) {
+    case 'left':
+      return <ArrowLeft className={className} aria-hidden="true" />;
+    case 'right':
+      return <ArrowRight className={className} aria-hidden="true" />;
+    case 'down':
+      return <ArrowDown className={className} aria-hidden="true" />;
+    case 'up':
+      return <ArrowUp className={className} aria-hidden="true" />;
+    default:
+      return <Camera className={className} aria-hidden="true" />;
+  }
+};
 
 export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
   isOpen,
@@ -49,18 +66,27 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const arrowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [stepIdx, setStepIdx] = useState(0);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
+  const [showArrowOverlay, setShowArrowOverlay] = useState(false);
 
   const [faceLabs, setFaceLabs] = useState<Partial<Record<Face, LabColor[]>>>({});
   const [manualOverrides, setManualOverrides] = useState<Partial<Record<Face, Record<number, CubeColor>>>>({});
   const [livePreview, setLivePreview] = useState<CubeColor[]>(Array(9).fill('G'));
   const [brushColor, setBrushColor] = useState<CubeColor>('W');
 
-  const activeFace = SCAN_FACE_ORDER[stepIdx];
+  const activeStep = SCAN_STEPS[stepIdx];
+  const activeFace = activeStep.face;
+
+  const triggerArrowFlash = useCallback(() => {
+    if (arrowTimerRef.current) clearTimeout(arrowTimerRef.current);
+    setShowArrowOverlay(true);
+    arrowTimerRef.current = setTimeout(() => setShowArrowOverlay(false), 2600);
+  }, []);
 
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
@@ -79,7 +105,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
       setCameraError(null);
 
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        setCameraError('Fotocamera non disponibile in questo browser. Usa "Carica Foto" in alternativa.');
+        setCameraError('Fotocamera non disponibile in questo browser. Usa "Foto" per acquisire le 6 facce.');
         return;
       }
 
@@ -101,33 +127,27 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
       } catch (err: any) {
         const msg =
           err?.name === 'NotAllowedError'
-            ? 'Permesso fotocamera negato. Abilita la fotocamera oppure usa "Carica Foto".'
-            : 'Impossibile accedere alla fotocamera. Usa "Carica Foto" per acquisire le 6 facce.';
+            ? 'Permesso fotocamera negato. Abilita la fotocamera oppure usa "Foto".'
+            : 'Impossibile accedere alla fotocamera. Usa "Foto" per acquisire le 6 facce.';
         setCameraError(msg);
       }
     },
     [stopCamera]
   );
 
-  // Sync native <dialog> open/close state with React prop
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
     if (isOpen) {
-      if (!dialog.open) {
-        dialog.showModal();
-      }
+      if (!dialog.open) dialog.showModal();
       startCamera(facingMode);
     } else {
       stopCamera();
-      if (dialog.open) {
-        dialog.close();
-      }
+      if (dialog.open) dialog.close();
     }
   }, [isOpen, facingMode, startCamera, stopCamera]);
 
-  // Pointer-outside light-dismiss fallback for browsers without closedby="any"
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -165,10 +185,14 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
     };
   }, [onClose, stopCamera]);
 
-  // Cleanup camera on unmount
-  useEffect(() => () => stopCamera(), [stopCamera]);
+  useEffect(
+    () => () => {
+      stopCamera();
+      if (arrowTimerRef.current) clearTimeout(arrowTimerRef.current);
+    },
+    [stopCamera]
+  );
 
-  // Live viewfinder sampling
   useEffect(() => {
     if (!isOpen || !cameraActive) return;
 
@@ -209,24 +233,37 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
     [faceLabs]
   );
 
-  const assembledState = useMemo<FaceletState | null>(() => {
+  const rawAssembledState = useMemo<FaceletState | null>(() => {
     if (capturedCount < 6) return null;
     const state: CubeColor[] = Array(54).fill('W');
     for (const face of SCAN_FACE_ORDER) {
       const cols = getFaceColors(face);
       if (!cols) return null;
       const offset = FACE_OFFSETS[face];
-      for (let i = 0; i < 9; i++) {
-        state[offset + i] = cols[i];
-      }
+      for (let i = 0; i < 9; i++) state[offset + i] = cols[i];
     }
     return state;
   }, [capturedCount, getFaceColors]);
+
+  const autoOrientResult = useMemo(
+    () => (rawAssembledState ? autoOrientScannedFaces(rawAssembledState) : null),
+    [rawAssembledState]
+  );
+
+  const assembledState = autoOrientResult?.state ?? rawAssembledState;
 
   const scanValidation = useMemo(
     () => (assembledState ? validateCubeState(assembledState) : null),
     [assembledState]
   );
+
+  const autoFixMessage = useMemo(() => {
+    if (!autoOrientResult?.fixed) return null;
+    const list = (Object.keys(autoOrientResult.rotations) as Face[])
+      .filter((f) => autoOrientResult.rotations[f] !== 0)
+      .map((f) => `${f} (${autoOrientResult.rotations[f] * 90}°)`);
+    return `Orientamento corretto automaticamente: ${list.join(', ')}`;
+  }, [autoOrientResult]);
 
   const saveLabsForFace = useCallback(
     (face: Face, labs: LabColor[]) => {
@@ -236,24 +273,34 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
         delete next[face];
         return next;
       });
-      // Advance to the next uncaptured face if available
       const nextIdx = SCAN_FACE_ORDER.findIndex((f, i) => i > stepIdx && !faceLabs[f]);
       if (nextIdx !== -1) {
         setStepIdx(nextIdx);
+        triggerArrowFlash();
       }
     },
-    [faceLabs, stepIdx]
+    [faceLabs, stepIdx, triggerArrowFlash]
   );
+
+  const rotateCapturedFace = (quarterTurns: number) => {
+    setFaceLabs((prev) => {
+      const labs = prev[activeFace];
+      if (!labs) return prev;
+      return { ...prev, [activeFace]: rotateFaceGridCW(labs, quarterTurns) };
+    });
+    setManualOverrides((prev) => {
+      const next = { ...prev };
+      delete next[activeFace];
+      return next;
+    });
+  };
 
   const handleCaptureFrame = () => {
     const video = videoRef.current;
     if (!video || video.readyState < 2) return;
     const cells = sampleFaceGridFromImageSource(video, 0.72);
     if (!cells) return;
-    saveLabsForFace(
-      activeFace,
-      cells.map((c) => c.lab)
-    );
+    saveLabsForFace(activeFace, cells.map((c) => c.lab));
   };
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -265,28 +312,18 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
     img.onload = () => {
       const cells = sampleFaceGridFromImageSource(img, 0.8);
       URL.revokeObjectURL(url);
-      if (cells) {
-        saveLabsForFace(
-          activeFace,
-          cells.map((c) => c.lab)
-        );
-      }
+      if (cells) saveLabsForFace(activeFace, cells.map((c) => c.lab));
     };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-    };
+    img.onerror = () => URL.revokeObjectURL(url);
     img.src = url;
     e.target.value = '';
   };
 
   const handleCellOverride = (idx: number) => {
-    if (idx === 4) return; // keep center calibrated anchor intact
+    if (idx === 4) return;
     setManualOverrides((prev) => ({
       ...prev,
-      [activeFace]: {
-        ...(prev[activeFace] || {}),
-        [idx]: brushColor,
-      },
+      [activeFace]: { ...(prev[activeFace] || {}), [idx]: brushColor },
     }));
   };
 
@@ -306,7 +343,6 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
       {...({ closedby: 'any' } as any)}
     >
       <div className="scanner-shell">
-        {/* Header */}
         <div className="scanner-header">
           <div>
             <h1 id="scanner-dialog-title" className="scanner-title">
@@ -314,7 +350,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
               Scansiona Cubo
             </h1>
             <p className="scanner-subtitle">
-              Acquisisci le 6 facce ({capturedCount}/6) con calibrazione cromatica CIE L*a*b*
+              Acquisizione guidata ({capturedCount}/6) con frecce di rotazione e calibrazione automatica
             </p>
           </div>
           <button
@@ -327,46 +363,49 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
           </button>
         </div>
 
-        {/* 6-face progress pills */}
         <div className="scanner-face-pills" role="group" aria-label="Fasi scansione">
-          {SCAN_FACE_ORDER.map((face, idx) => {
-            const done = !!faceLabs[face];
+          {SCAN_STEPS.map((s, idx) => {
+            const done = !!faceLabs[s.face];
             const isCurrent = idx === stepIdx;
-            const centerCol = SCAN_FACE_EXPECTED_CENTER[face];
             return (
               <button
-                key={face}
+                key={s.face}
                 type="button"
                 className={`face-pill ${isCurrent ? 'is-current' : ''} ${done ? 'is-done' : ''}`}
-                onClick={() => setStepIdx(idx)}
+                onClick={() => {
+                  setStepIdx(idx);
+                  triggerArrowFlash();
+                }}
               >
-                <span
-                  className="color-dot"
-                  style={{ backgroundColor: CUBE_COLOR_HEX[centerCol] }}
-                />
-                <span>{face}</span>
+                <span className="color-dot" style={{ backgroundColor: CUBE_COLOR_HEX[s.centerColor] }} />
+                <span>{s.face}</span>
                 {done && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
               </button>
             );
           })}
         </div>
 
-        {/* Instruction */}
+        {/* Directional Turn Instruction Banner */}
         <div className="scanner-guide">
-          <span
-            className="guide-swatch"
-            style={{ backgroundColor: CUBE_COLOR_HEX[SCAN_FACE_EXPECTED_CENTER[activeFace]] }}
-          />
-          <p>
-            <strong>
-              Faccia {activeFace} ({FACE_SHORT_NAMES[activeFace]} — centro{' '}
-              {CUBE_COLOR_NAMES[SCAN_FACE_EXPECTED_CENTER[activeFace]]}):
-            </strong>{' '}
-            {GUIDE_HINTS[activeFace]}
-          </p>
+          <div className="scanner-arrow-badge">{renderTurnArrow(activeStep.turnFromPrev)}</div>
+          <div style={{ flex: 1 }}>
+            <p style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{activeStep.arrowLabel}</p>
+            <p>{activeStep.instruction}</p>
+            <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.2rem', fontSize: '0.74rem' }}>
+              {activeStep.prevFace && (
+                <span>
+                  Prec: <strong>{activeStep.prevFace}</strong> ({CUBE_COLOR_NAMES[SCAN_FACE_EXPECTED_CENTER[activeStep.prevFace]]})
+                </span>
+              )}
+              {activeStep.nextFace && (
+                <span style={{ color: 'var(--accent)' }}>
+                  Pross: <strong>{activeStep.nextFace}</strong> ({CUBE_COLOR_NAMES[SCAN_FACE_EXPECTED_CENTER[activeStep.nextFace]]})
+                </span>
+              )}
+            </div>
+          </div>
         </div>
 
-        {/* Main camera + preview grid */}
         <div className="scanner-body">
           <div className="scanner-viewport">
             <video
@@ -377,16 +416,40 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
               className={`scanner-video ${cameraActive ? 'is-live' : ''}`}
             />
 
+            {/* 4-edge neighbor reference pills around the viewport */}
+            <div className="vp-edge vp-top">
+              <span className="color-dot-xs" style={{ backgroundColor: CUBE_COLOR_HEX[activeStep.neighbors.top.color] }} />
+              <span>↑ {FACE_SHORT_NAMES[activeStep.neighbors.top.face]}</span>
+            </div>
+            <div className="vp-edge vp-bottom">
+              <span className="color-dot-xs" style={{ backgroundColor: CUBE_COLOR_HEX[activeStep.neighbors.bottom.color] }} />
+              <span>↓ {FACE_SHORT_NAMES[activeStep.neighbors.bottom.face]}</span>
+            </div>
+            <div className="vp-edge vp-left">
+              <span className="color-dot-xs" style={{ backgroundColor: CUBE_COLOR_HEX[activeStep.neighbors.left.color] }} />
+              <span>{activeStep.prevFace ? `Prec: ${activeStep.neighbors.left.face}` : activeStep.neighbors.left.face}</span>
+            </div>
+            <div className="vp-edge vp-right">
+              <span className="color-dot-xs" style={{ backgroundColor: CUBE_COLOR_HEX[activeStep.neighbors.right.color] }} />
+              <span>{activeStep.nextFace ? `${activeStep.neighbors.right.face} (Pross)` : activeStep.neighbors.right.face}</span>
+            </div>
+
             {cameraActive && (
               <div className="scanner-reticle" aria-hidden="true">
                 {livePreview.map((col, idx) => (
                   <div key={idx} className="reticle-cell">
-                    <span
-                      className="reticle-badge"
-                      style={{ backgroundColor: CUBE_COLOR_HEX[col] }}
-                    />
+                    <span className="reticle-badge" style={{ backgroundColor: CUBE_COLOR_HEX[col] }} />
                   </div>
                 ))}
+              </div>
+            )}
+
+            {showArrowOverlay && activeStep.turnFromPrev !== 'start' && (
+              <div className="scanner-turn-overlay" aria-hidden="true">
+                <div className="scanner-turn-pill">
+                  {renderTurnArrow(activeStep.turnFromPrev, 'w-6 h-6')}
+                  <span>{activeStep.arrowLabel}</span>
+                </div>
               </div>
             )}
 
@@ -394,11 +457,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
               <div className="scanner-error">
                 <AlertCircle className="w-6 h-6 icon-warning" aria-hidden="true" />
                 <p>{cameraError}</p>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => startCamera(facingMode)}
-                >
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => startCamera(facingMode)}>
                   <RefreshCw className="w-4 h-4" aria-hidden="true" />
                   Riprova fotocamera
                 </button>
@@ -406,10 +465,9 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
             )}
           </div>
 
-          {/* Captured face review & quick correction */}
           <div className="scanner-review">
             <div className="scanner-review-head">
-              <span>{activeColors ? 'Faccia acquisita (tocca per correggere)' : 'Non ancora acquisita'}</span>
+              <span>{activeColors ? 'Ruota o tocca per correggere' : 'Non ancora acquisita'}</span>
               {activeColors && (
                 <button
                   type="button"
@@ -429,7 +487,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
 
             <div className="scanner-grid-3x3">
               {Array.from({ length: 9 }, (_, idx) => {
-                const col = activeColors ? activeColors[idx] : idx === 4 ? SCAN_FACE_EXPECTED_CENTER[activeFace] : null;
+                const col = activeColors ? activeColors[idx] : idx === 4 ? activeStep.centerColor : null;
                 return (
                   <button
                     key={idx}
@@ -446,7 +504,27 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
               })}
             </div>
 
-            {/* Brush colors for rapid 1-tap fix */}
+            <div style={{ display: 'flex', gap: '0.4rem' }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm flex-1"
+                disabled={!faceLabs[activeFace]}
+                onClick={() => rotateCapturedFace(-1)}
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                -90°
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm flex-1"
+                disabled={!faceLabs[activeFace]}
+                onClick={() => rotateCapturedFace(1)}
+              >
+                <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
+                +90°
+              </button>
+            </div>
+
             <div className="scanner-brush-row" role="group" aria-label="Colore per correzione rapida">
               {PALETTE.map((col) => (
                 <button
@@ -463,24 +541,21 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
           </div>
         </div>
 
-        {/* Camera controls */}
         <div className="scanner-actions-row">
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
+            onClick={() => {
+              setStepIdx((i) => Math.max(0, i - 1));
+              triggerArrowFlash();
+            }}
             disabled={stepIdx === 0}
             aria-label="Faccia precedente"
           >
             <ChevronLeft className="w-4 h-4" aria-hidden="true" />
           </button>
 
-          <button
-            type="button"
-            className="btn btn-primary flex-1"
-            onClick={handleCaptureFrame}
-            disabled={!cameraActive}
-          >
+          <button type="button" className="btn btn-primary flex-1" onClick={handleCaptureFrame} disabled={!cameraActive}>
             <Camera className="w-4 h-4" aria-hidden="true" />
             Scatta Faccia {activeFace}
           </button>
@@ -492,16 +567,18 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
             title="Carica una foto della faccia"
           >
             <Upload className="w-4 h-4" aria-hidden="true" />
-            <span className="hide-xs">Carica Foto</span>
+            <span className="hide-xs">Foto</span>
           </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            hidden
-            onChange={handlePhotoUpload}
-          />
+          <input ref={fileInputRef} type="file" accept="image/*" capture="environment" hidden onChange={handlePhotoUpload} />
+
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={triggerArrowFlash}
+            title="Mostra freccia di rotazione"
+          >
+            {renderTurnArrow(activeStep.turnFromPrev, 'w-4 h-4')}
+          </button>
 
           <button
             type="button"
@@ -516,15 +593,24 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={() => setStepIdx((i) => Math.min(SCAN_FACE_ORDER.length - 1, i + 1))}
-            disabled={stepIdx === SCAN_FACE_ORDER.length - 1}
+            onClick={() => {
+              setStepIdx((i) => Math.min(SCAN_STEPS.length - 1, i + 1));
+              triggerArrowFlash();
+            }}
+            disabled={stepIdx === SCAN_STEPS.length - 1}
             aria-label="Faccia successiva"
           >
             <ChevronRight className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        {/* Footer apply */}
+        {autoFixMessage && (
+          <div className="scanner-guide" style={{ borderColor: 'rgba(20,184,166,0.45)', color: 'var(--accent)' }}>
+            <Wand2 className="w-4 h-4" aria-hidden="true" />
+            <span>{autoFixMessage}</span>
+          </div>
+        )}
+
         <div className="scanner-footer">
           {scanValidation ? (
             <div className={`scanner-status ${scanValidation.isValid ? 'is-ok' : 'is-err'}`}>
@@ -545,20 +631,10 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
           )}
 
           <div className="scanner-footer-btns">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={!assembledState}
-              onClick={() => handleApply(false)}
-            >
+            <button type="button" className="btn btn-secondary" disabled={!assembledState} onClick={() => handleApply(false)}>
               Applica al Cubo
             </button>
-            <button
-              type="button"
-              className="btn btn-accent"
-              disabled={!scanValidation?.isValid}
-              onClick={() => handleApply(true)}
-            >
+            <button type="button" className="btn btn-accent" disabled={!scanValidation?.isValid} onClick={() => handleApply(true)}>
               <Sparkles className="w-4 h-4" aria-hidden="true" />
               Applica e Risolvi
             </button>

@@ -145,3 +145,39 @@ for (let i = 0; i < 50; i++) {
 const avgMoves = (totalMovesSum / 50).toFixed(2);
 console.log(`\nPASS: 50/50 random 25-move scrambles solved & verified!`);
 console.log(`  Average moves: ${avgMoves} | Max moves: ${maxMoves} | Max solve time: ${maxTimeMs} ms`);
+
+console.log('\n=== 4. Scan Orientation & Auto-Rotation Fixer ===');
+import { autoOrientScannedFaces, rotateFaceGridCW, SCAN_STEPS } from '../src/utils/scanOrientation';
+
+assert(SCAN_STEPS.length === 6, 'Expected 6 guided scan steps');
+// Rotating a 3x3 grid 4 times CW must return the original grid
+const sampleGrid = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+assert(
+  JSON.stringify(rotateFaceGridCW(sampleGrid, 4)) === JSON.stringify(sampleGrid),
+  '4x CW face rotation must be identity'
+);
+assert(
+  JSON.stringify(rotateFaceGridCW(rotateFaceGridCW(sampleGrid, 1), -1)) === JSON.stringify(sampleGrid),
+  'CW followed by CCW face rotation must be identity'
+);
+
+// Scramble a cube, then deliberately mis-orient 2 scanned faces (R by +90°, U by +180°)
+const testScramble = applyMoves(SOLVED_FACELETS, ['R', 'U', "F'", 'D2', 'L', "B'", 'R2', 'U']);
+const misoriented = [...testScramble];
+// Rotate R (offset 9) by 90° CW
+const rRot = rotateFaceGridCW(misoriented.slice(9, 18), 1);
+for (let i = 0; i < 9; i++) misoriented[9 + i] = rRot[i];
+// Rotate U (offset 0) by 180°
+const uRot = rotateFaceGridCW(misoriented.slice(0, 9), 2);
+for (let i = 0; i < 9; i++) misoriented[i] = uRot[i];
+
+assert(!validateCubeState(misoriented).isValid, 'Misoriented cube should initially fail validation');
+const fixed = autoOrientScannedFaces(misoriented);
+assert(fixed.foundValid && fixed.fixed, 'autoOrientScannedFaces must find a valid orientation');
+assert(validateCubeState(fixed.state).isValid, 'Fixed state must pass validator');
+const solvedAfterFix = solveCube(fixed.state);
+assert(solvedAfterFix.isSolvable, 'Fixed state must be solvable by Kociemba');
+assert(isStateSolvedUpToRotation(applyMoves(fixed.state, solvedAfterFix.moves)), 'Solution must solve auto-oriented cube');
+console.log(
+  `PASS: autoOrientScannedFaces repaired 2 misoriented faces (rotated ${fixed.rotatedFacesCount} faces) and Kociemba solved it in ${solvedAfterFix.totalMoves} moves!`
+);

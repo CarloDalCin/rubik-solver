@@ -1,111 +1,108 @@
-# Rubik 3D Solver · Algebra Lineare SO(3), Kociemba & Scanner
+# Rubik 3D Solver · Native Shell (Android / iOS / Web), SO(3) & Kociemba
 
-Applicazione Web installabile (PWA) e responsive in 3D per la configurazione, scansione tramite fotocamera, validazione matematica e risoluzione guidata passo-passo del Cubo di Rubik (3×3×3).
-
----
-
-## Caratteristiche Principali
-
-- **Motore di Algebra Lineare ($\mathbb{R}^3$ / $SO(3)$)** ([`src/utils/linearAlgebra.ts`](src/utils/linearAlgebra.ts)):
-  - Geometria esatta delle 54 faccette espressa come coppie vettoriali $(\vec{p}_i, \vec{n}_i)$ in sistema destrorso.
-  - Tutte le 18 mosse Singmaster derivano dalla **formula di rotazione di Rodrigues** $R = I + \sin(\theta)K + (1 - \cos(\theta))K^2$, con verifica di ortogonalità ($R^T R = I_3$) e determinante $\det(R) = +1$.
-  - Generazione automatica delle matrici di permutazione $P_{54 \times 54}$, decomposizione in cicli disgiunti, ordine $P^k = I_{54}$ e controllo di chiralità dei 6 centri nel gruppo ottaedrico chirale $O \subset SO(3)$ (24 rotazioni proprie).
-  - **Ispettore interattivo Algebra Lineare** per visualizzare matrice $3 \times 3$, asse, angolo, piano attivo, cicli di permutazione e applicare la mossa direttamente sul cubo 3D.
-
-- **Risolutore Two-Phase di Kociemba in TypeScript puro** ([`src/utils/kociembaSolver.ts`](src/utils/kociembaSolver.ts)):
-  - Zero dipendenze esterne: deriva le mosse base direttamente da `linearAlgebra.ts`, garantendo isomorfismo al 100% con il modello 3D e le permutazioni.
-  - Risolve qualsiasi configurazione fisicamente valida (anche con centri ruotati nello spazio $SO(3)$) in ~21–26 mosse in pochi millisecondi, suddividendo la soluzione in **Fase 1** (riduzione al sottogruppo $G_1$) e **Fase 2** (risoluzione in $G_1$).
-  - Auto-verifica finale che applica la sequenza calcolata tramite il motore di permutazione per confermare lo stato risolto.
-
-- **Scanner con Fotocamera Guidato** ([`src/components/CameraScannerModal.tsx`](src/components/CameraScannerModal.tsx)):
-  - Dialog nativo `<dialog>` con acquisizione guidata delle 6 facce (`F → R → B → L → U → D`), mirino 3×3 live e suggerimenti visivi di orientamento.
-  - Classificazione percettiva nello spazio colore **CIE L\*a\*b\*** ([`src/utils/colorClassifier.ts`](src/utils/colorClassifier.ts)) calibrata sui colori dei centri, con correzione manuale in un tap e fallback **Carica Foto** per dispositivi senza fotocamera o permessi negati.
-
-- **Modello 3D Interattivo & Interfaccia Rinnovata**:
-  - Rendering Three.js con animazioni fluide delle singole fette lungo l'asse $SO(3)$, ombre/illuminazione bilanciate e distinzione tra rotazione camera (drag) e pittura tasselli (click intenzionale).
-  - **Modalità Completa (Studio Desktop)**: cubo 3D + player a sinistra, schede laterali per Editor 2D, Mosse/Scramble, Algebra Lineare e Riepilogo Soluzione.
-  - **Modalità Semplice (Smartphone)**: layout essenziale e touch-friendly con azioni immediate (`Scansiona`, `Mescola`, `Risolvi`), editor compatto e player passo-passo semplificato.
-
-- **Engine di Validazione dello Stato** ([`src/utils/cubeValidator.ts`](src/utils/cubeValidator.ts)):
-  - Conteggio colori (9 per ciascuno dei 6 colori).
-  - Chiralità dei centri in $SO(3)$ ($\det = +1$).
-  - Somma torsione angoli $\pmod 3 = 0$.
-  - Somma orientamento spigoli $\pmod 2 = 0$.
-  - Parità di permutazione tra angoli e spigoli.
-
-- **Progressive Web App (PWA)**: Supporto offline con Service Worker (`sw.js`) e `manifest.json` per l'installazione su desktop e smartphone.
+Applicazione **nativa cross-platform** realizzata con [Native Shell (`nsh`)](https://nsh.dev/) — oltre alla Web App PWA originale React/Vite — per la configurazione, scansione guidata tramite fotocamera/foto con frecce di orientamento, validazione matematica e risoluzione passo-passo del Cubo di Rubik (3×3×3).
 
 ---
 
-## Tecnologie Utilizzate
+## Download APK Android (Native Shell)
 
-- **Framework**: React 18 + TypeScript
-- **Build Tool**: Vite 5
-- **Motore 3D**: Three.js (`OrbitControls`)
-- **Icone & Effetti**: Lucide React + Canvas Confetti
-- **Styling**: Design system Vanilla CSS responsive (token CSS, Container Queries, safe-area insets)
+Puoi scaricare direttamente l'APK Android pronto per l'installazione dalla pagina delle **GitHub Releases**:
+
+- 👉 **[Ultime Release su GitHub (`v1.0.0`)](https://github.com/CarloDalCin/rubik-solver/releases/tag/v1.0.0)** — file `rubik-solver-3d-v1.0.0-android.apk` (`arm64-v8a` e `armeabi-v7a`, Android 8.0+ / API 26–35).
+
+> Nota: l'APK della release è firmato con chiave di debug per test e installazione diretta (sideload). Per pubblicazione su Google Play Store è sufficiente aggiungere `--keystore` al comando `nsh package --target android`.
 
 ---
 
-## Struttura del Codice
+## Novità Principali
+
+### 1. App Nativa con Native Shell (`nsh-app/`)
+- **Design nativo Android e iOS** tramite token semantici `light`/`dark` ([`nsh-app/theme.json`](nsh-app/theme.json)):
+  - **iOS**: `UITabBar` di sistema (incluso stile Liquid Glass su iOS 26), gesture native e `Haptics` UIKit.
+  - **Android**: Material 3 Navigation Bar, ripple nativi, `BackHandler` hardware e `Haptics` di sistema.
+  - **Web & Desktop**: fallback pulito con `<Tabs>` centrato e layout responsive (`max-w-[760px]`).
+- **Cubo 3D nativo su `<Canvas>`** ([`nsh-app/components/CubeCanvas3D.tsx`](nsh-app/components/CubeCanvas3D.tsx)): proiezione prospettica in tempo reale guidata direttamente da `FACELET_GEOMETRY` e `MOVE_TRANSFORMS` in `SO(3)`, rotazione touch, tap-to-paint e freccia direzionale curva per la mossa successiva.
+- **Risolutore Two-Phase di Kociemba ottimizzato per QuickJS** ([`src/utils/kociembaSolver.ts`](src/utils/kociembaSolver.ts)): generazione asincrona a chunk senza allocazioni di heap (`buildPrunTableAsync` con code `Uint16Array`) per rispettare il budget di esecuzione di QuickJS su smartphone e risolvere qualsiasi cubo valido in ~21–26 mosse in pochi millisecondi.
+
+### 2. Scansione Fotocamera & Orientamento Guidato con Frecce Overlay
+- Flusso guidato delle 6 facce (`F → R → B → L → U → D`) in [`src/utils/scanOrientation.ts`](src/utils/scanOrientation.ts):
+  - **Banner con freccia direzionale** che mostra chiaramente **come girare il cubo** rispetto alla faccia precedente (**Prec**) e alla faccia successiva (**Pross**).
+  - **Overlay freccia animata** nel mirino fotocamera e **4 indicatori dei colori adiacenti** (`↑ Sopra`, `↓ Sotto`, barra sinistra e destra) corrispondenti alla geometria 3D del cubo.
+  - **Pulsanti rapidi `Ruota foto -90°` / `+90°`** per correggere al volo qualsiasi foto scattata o caricata dalla **Galleria** nativa (`Picker.pickImages()`).
+  - **Auto-orientamento automatico (`autoOrientScannedFaces`)**: al termine della scansione, ricerca tra le $4^6 = 4096$ rotazioni possibili la correzione minima che rende fisicamente risolvibile il cubo, riducendo al minimo gli errori di rotazione delle foto.
+  - Classificazione percettiva **CIE L\*a\*b\*** calibrata sui centri con pennello di correzione in un tap (disponibile sia nell'app `nsh` sia nella Web App [`src/components/CameraScannerModal.tsx`](src/components/CameraScannerModal.tsx)).
+
+### 3. Motore di Algebra Lineare ($\mathbb{R}^3$ / $SO(3)$) & Validatore
+- **Geometria e Rodrigues** ([`src/utils/linearAlgebra.ts`](src/utils/linearAlgebra.ts)): tutte le 18 mosse Singmaster sono matrici ortogonali proprie $R \in SO(3)$ con verifica $R^T R = I_3$, $\det(R) = +1$, permutazioni $P_{54 \times 54}$, cicli disgiunti e ordine $P^k = I_{54}$.
+- **Ispettore interattivo** nella scheda **Algebra** (sia `nsh-app` sia Web App).
+- **Validazione fisica completa** ([`src/utils/cubeValidator.ts`](src/utils/cubeValidator.ts)): conteggio 9 faccette per colore, chiralità dei centri nel gruppo ottaedrico $O \subset SO(3)$, torsione angoli $\pmod 3 = 0$, orientamento spigoli $\pmod 2 = 0$ e parità delle permutazioni.
+
+---
+
+## Struttura del Progetto
 
 ```text
 rubik-solver/
-├── public/
-│   ├── favicon.svg
-│   ├── manifest.json
-│   └── sw.js
-├── scripts/
-│   └── verify-solver.ts            # Test automatici assiomi SO(3), validatore e 50+ scramble
-├── src/
-│   ├── components/
-│   │   ├── CameraScannerModal.tsx  # Dialog nativo scanner fotocamera 6 facce + fallback foto
-│   │   ├── ColorPickerNet.tsx      # Editor 2D a croce / modalità semplificata
-│   │   ├── Cube3D.tsx              # Canvas Three.js con animazioni fette SO(3)
-│   │   ├── Header.tsx              # Intestazione con switch Semplice/Completa
-│   │   ├── LinearAlgebraPanel.tsx  # Ispettore matrici 3×3, parametri ℝ³ e cicli P₅₄×₅₄
-│   │   ├── ManualScrambleEditor.tsx# Tastiera Singmaster e generatore scramble
-│   │   ├── PWAInstallPrompt.tsx    # Gestore installazione PWA
-│   │   ├── SolverControls.tsx      # Player passo-passo e timeline mosse
-│   │   └── ValidationBadge.tsx     # Report diagnostico in tempo reale
-│   ├── types/
-│   │   └── cube.ts
-│   ├── utils/
-│   │   ├── colorClassifier.ts      # Conversione RGB→Lab e calibrazione colori
-│   │   ├── cubeConstants.ts        # Palette WCA, etichette e descrizioni in italiano
-│   │   ├── cubeSolver.ts           # Wrapper risolutore e ottimizzatore mosse
-│   │   ├── cubeState.ts            # Applicazione permutazioni, inversioni e scramble
-│   │   ├── cubeValidator.ts        # Validatore fisico (chiralità, parità, orientamenti)
-│   │   ├── kociembaSolver.ts       # Risolutore Two-Phase di Kociemba (TypeScript puro)
-│   │   └── linearAlgebra.ts        # Geometria ℝ³, Rodrigues SO(3) e permutazioni
-│   ├── App.tsx
-│   ├── index.css
-│   └── main.tsx
-├── index.html
-├── package.json
-└── vite.config.ts
+├── nsh.json                        # Manifest Native Shell (Android/iOS/Web/Desktop)
+├── nsh-app/                        # App nativa cross-platform (nsh TSX)
+│   ├── App.tsx                     # Shell Window + 4 NavStack + TabBar iOS/Android
+│   ├── App.test.tsx                # Test E2E headless su QuickJS (scramble + Kociemba + scanner)
+│   ├── store.ts                    # State management reattivo con signals
+│   ├── theme.json                  # Token semantici Light & Dark (Material 3 / UIKit)
+│   ├── assets/icon.png             # Icona app 1024×1024
+│   ├── components/CubeCanvas3D.tsx # Renderer 3D nativo su <Canvas> con animazioni SO(3)
+│   ├── pages/                      # CubePage, ScannerPage, ColorsPage, AlgebraPage
+│   ├── ui/                         # Button, Card, Icons
+│   └── utils/haptics.ts            # Wrapper sicuro cross-platform per Haptics
+├── src/                            # Motore condiviso DOM-free + Web App PWA React/Vite
+│   ├── components/                 # Componenti React + CameraScannerModal aggiornato
+│   └── utils/
+│       ├── linearAlgebra.ts        # Geometria ℝ³, Rodrigues SO(3) e permutazioni
+│       ├── kociembaSolver.ts       # Kociemba Two-Phase (sincrono + async chunked per QuickJS)
+│       ├── scanOrientation.ts      # Guida frecce, vicini, CIE Lab e autoOrientScannedFaces
+│       ├── colorClassifier.ts      # Re-export + campionamento DOM canvas
+│       ├── cubeValidator.ts        # Validatore invarianti del gruppo del cubo
+│       ├── cubeState.ts
+│       ├── cubeSolver.ts
+│       └── cubeConstants.ts
+└── scripts/verify-solver.ts        # Suite matematica (SO(3), validatore, 50 scramble, auto-orient)
 ```
 
 ---
 
-## Guida all'Uso Locale
+## Comandi Principali
+
+### App Nativa (`nsh`)
 
 ```bash
-# Installazione dipendenze
-npm install
+# Controllo tipi e bundling
+nsh check nsh-app/App.tsx
 
-# Server di sviluppo
-npm run dev
+# Esecuzione locale (desktop/mobile/simulatori)
+nsh run nsh-app/App.tsx
 
-# Type-check & build di produzione
-npm run lint
-npm run build
+# Test headless su QuickJS (inclusa risoluzione Kociemba reale)
+nsh test nsh-app/App.test.tsx
+
+# Generazione APK Android nativo (richiede ANDROID_HOME / SDK 35)
+nsh package --target android --out .nsh/out
+
+# Generazione build Web / iOS (iOS richiede macOS + Xcode)
+nsh package --target web --out .nsh/out/web
+nsh package --target ios --out .nsh/out/ios
 ```
 
-### Verifica matematica e test del risolutore
-
-È possibile eseguire la suite di verifica (assiomi $SO(3)$, validatore, *Superflip*, *Checkerboard*, *Cube-in-a-Cube*, cubo con centri ruotati e 50 scramble casuali da 25 mosse) con:
+### Web App PWA (React + Vite)
 
 ```bash
-./node_modules/.bin/esbuild scripts/verify-solver.ts --bundle --platform=node --outfile=/tmp/verify-solver.cjs && node /tmp/verify-solver.cjs
+npm install
+npm run dev      # Server di sviluppo
+npm run lint     # Type-check TypeScript
+npm run build    # Build di produzione
+```
+
+### Verifica Matematica & Auto-Orientamento
+
+```bash
+npx --yes tsx scripts/verify-solver.ts
 ```
