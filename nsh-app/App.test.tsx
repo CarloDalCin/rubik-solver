@@ -1,6 +1,6 @@
 import { open, test, expect } from "nsh/test";
 
-test("renders main Rubik Solver screen, solves a scrambled cube in QuickJS, and opens Scanner", async () => {
+test("renders Material 3 Rubik Solver screen, solves a scrambled cube in QuickJS, and opens Scanner with camera button", async () => {
   const app = await open("./App.tsx");
   await app.waitFor("Risolvi Cubo");
   await app.waitFor("Mescola");
@@ -17,8 +17,9 @@ test("renders main Rubik Solver screen, solves a scrambled cube in QuickJS, and 
   await app.press("Risolvi Cubo");
   await app.waitFor("Prima mossa", { timeout: 45000 });
 
-  // 3. Press Scansiona button to navigate directly to Scanner tab
+  // 3. Navigate to Scanner tab and confirm camera shutter/activate, gallery, and rotation buttons
   await app.press("Scansiona");
+  await app.waitFor("Attiva Fotocamera");
   await app.waitFor("Galleria");
   await app.waitFor("Mostra freccia");
   await app.waitFor("Ruota foto -90°");

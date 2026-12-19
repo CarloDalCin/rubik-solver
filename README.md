@@ -8,7 +8,8 @@ Applicazione **nativa cross-platform** realizzata con [Native Shell (`nsh`)](htt
 
 Puoi scaricare direttamente l'APK Android pronto per l'installazione dalla pagina delle **GitHub Releases**:
 
-- 👉 **[Ultime Release su GitHub (`v1.0.0`)](https://github.com/CarloDalCin/rubik-solver/releases/tag/v1.0.0)** — file `rubik-solver-3d-v1.0.0-android.apk` (`arm64-v8a` e `armeabi-v7a`, Android 8.0+ / API 26–35).
+- 👉 **[Ultime Release su GitHub (`v1.1.0`)](https://github.com/CarloDalCin/rubik-solver/releases/tag/v1.1.0)** — file `rubik-solver-3d-v1.1.0-android.apk` (`arm64-v8a` e `armeabi-v7a`, Android 8.0+ / API 26–35).
+- 🌐 **Web App Material 3 (Vercel)**: https://rubik-solver-gamma.vercel.app
 
 > Nota: l'APK della release è firmato con chiave di debug per test e installazione diretta (sideload). Per pubblicazione su Google Play Store è sufficiente aggiungere `--keystore` al comando `nsh package --target android`.
 
@@ -16,15 +17,16 @@ Puoi scaricare direttamente l'APK Android pronto per l'installazione dalla pagin
 
 ## Novità Principali
 
-### 1. App Nativa con Native Shell (`nsh-app/`)
-- **Design nativo Android e iOS** tramite token semantici `light`/`dark` ([`nsh-app/theme.json`](nsh-app/theme.json)):
+### 1. App Nativa con Native Shell (`nsh-app/`) & Web App Material Design 3
+- **Design nativo Google Material Design 3 (Material You) & iOS (UIKit)** tramite token tonali `surface-container` `light`/`dark` ([`nsh-app/theme.json`](nsh-app/theme.json) e [`src/index.css`](src/index.css)):
+  - **Android**: Material 3 Navigation Bar con icone filled/outlined (`selectedIcon`), pulsanti stadium pill con elevation e ripple, `BackHandler` hardware e `Haptics`.
   - **iOS**: `UITabBar` di sistema (incluso stile Liquid Glass su iOS 26), gesture native e `Haptics` UIKit.
-  - **Android**: Material 3 Navigation Bar, ripple nativi, `BackHandler` hardware e `Haptics` di sistema.
-  - **Web & Desktop**: fallback pulito con `<Tabs>` centrato e layout responsive (`max-w-[760px]`).
+  - **Web App (React/Vite su Vercel)**: shell unificata Material 3 con **Navigation Rail** laterale su desktop, **Bottom Navigation Bar** su smartphone, switch tema **Chiaro / Scuro**, link diretto all'APK e Service Worker `network-first` (`rubik-solver-v2-m3`) così gli aggiornamenti si caricano sempre subito.
 - **Cubo 3D nativo su `<Canvas>`** ([`nsh-app/components/CubeCanvas3D.tsx`](nsh-app/components/CubeCanvas3D.tsx)): proiezione prospettica in tempo reale guidata direttamente da `FACELET_GEOMETRY` e `MOVE_TRANSFORMS` in `SO(3)`, rotazione touch, tap-to-paint e freccia direzionale curva per la mossa successiva.
 - **Risolutore Two-Phase di Kociemba ottimizzato per QuickJS** ([`src/utils/kociembaSolver.ts`](src/utils/kociembaSolver.ts)): generazione asincrona a chunk senza allocazioni di heap (`buildPrunTableAsync` con code `Uint16Array`) per rispettare il budget di esecuzione di QuickJS su smartphone e risolvere qualsiasi cubo valido in ~21–26 mosse in pochi millisecondi.
 
-### 2. Scansione Fotocamera & Orientamento Guidato con Frecce Overlay
+### 2. Fotocamera Live Nativa & Orientamento Guidato con Frecce Overlay
+- **Acquisizione fotografica nativa abilitata** in [`nsh.json`](nsh.json) tramite capability esplicita `webview.media: ["camera"]` e origine HTTPS sicura (`baseUrl="https://scanner.rubiksolver.app/"`), con avvio/arresto automatico del sensore quando si apre o lascia la scheda **Scansiona**, pulsante primario **Scatta Faccia**, selezione **Galleria**, cambio fotocamera frontale/posteriore e collegamento rapido alle **Impostazioni App** in caso di permesso negato.
 - Flusso guidato delle 6 facce (`F → R → B → L → U → D`) in [`src/utils/scanOrientation.ts`](src/utils/scanOrientation.ts):
   - **Banner con freccia direzionale** che mostra chiaramente **come girare il cubo** rispetto alla faccia precedente (**Prec**) e alla faccia successiva (**Pross**).
   - **Overlay freccia animata** nel mirino fotocamera e **4 indicatori dei colori adiacenti** (`↑ Sopra`, `↓ Sotto`, barra sinistra e destra) corrispondenti alla geometria 3D del cubo.

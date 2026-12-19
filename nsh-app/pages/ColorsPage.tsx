@@ -65,40 +65,41 @@ export function ColorsPage() {
 
   return (
     <NavPage title="Colori Cubo" headerLargeTitle={false} header={<PageHeader title="Colori Cubo" />}>
-      <Scroll class="flex-1 bg-background" contentClass="px-4 pt-3 pb-28 gap-4 max-w-[760px] w-full self-center">
-        {/* Validation banner */}
+      <Scroll class="flex-1 bg-background" contentClass="px-4 pt-2 pb-28 gap-4 max-w-[760px] w-full self-center">
+        {/* Validation banner (M3 Container) */}
         <Card
+          variant="filled"
           class={
             validation().isValid
-              ? "border-success/35 bg-success/10 py-3"
-              : "border-destructive/35 bg-destructive/10 py-3"
+              ? "bg-success-container py-3"
+              : "bg-destructive-container py-3"
           }
         >
           <View class="flex-row items-center gap-2.5">
             <Image
               src={svgDataUri(
                 validation().isValid ? "check" : "alert",
-                validation().isValid ? token("success") : token("destructive")
+                validation().isValid ? token("success-container-foreground") : token("destructive-container-foreground")
               )}
               style={{ width: 18, height: 18 }}
             />
             <View class="flex-1 gap-0.5">
               <Text
                 class={`text-sm font-semibold ${
-                  validation().isValid ? "text-success" : "text-destructive"
+                  validation().isValid ? "text-success-container-foreground" : "text-destructive-container-foreground"
                 }`}
               >
                 {validation().isValid ? "Cubo valido e pronto" : "Configurazione da correggere"}
               </Text>
               <If when={!validation().isValid}>
-                <Text class="text-xs text-foreground">{validation().errors[0]}</Text>
+                <Text class="text-xs text-destructive-container-foreground/85">{validation().errors[0]}</Text>
               </If>
             </View>
           </View>
         </Card>
 
-        {/* Color palette with live counts */}
-        <Card>
+        {/* Color palette with live counts (M3 Filter Chips) */}
+        <Card variant="elevated">
           <CardHeader title="Scegli colore pennello" icon="palette" />
           <View class="grid grid-cols-2 gap-2">
             <Each of={COLORS} key={(c) => c}>
@@ -109,16 +110,17 @@ export function ColorsPage() {
                 return (
                   <BaseButton
                     onPress={() => setSelectedColor(col())}
-                    class={`flex-row items-center justify-between gap-2 rounded-(--radius-md) border px-3 py-2.5 min-h-[44px] ${
-                      isSel() ? "border-primary bg-accent" : "border-border bg-muted"
+                    android={{ ripple: { color: "rgba(0,106,98,0.16)" } }}
+                    class={`flex-row items-center justify-between gap-2 rounded-full border px-3.5 py-2.5 min-h-[44px] ${
+                      isSel() ? "border-primary bg-accent" : "border-border bg-surface-container-low"
                     }`}
                   >
                     <View class="flex-row items-center gap-2">
                       <View
-                        class="size-5 rounded-[6px] border border-black/30"
+                        class="size-5 rounded-full border border-black/30"
                         style={{ backgroundColor: CUBE_COLOR_HEX[col()] }}
                       />
-                      <Text class="text-xs font-semibold text-foreground">
+                      <Text class={`text-xs font-semibold ${isSel() ? "text-accent-foreground" : "text-foreground"}`}>
                         {CUBE_COLOR_NAMES[col()]}
                       </Text>
                     </View>
@@ -136,26 +138,26 @@ export function ColorsPage() {
           </View>
         </Card>
 
-        {/* View switcher built on nsh/base Tabs */}
+        {/* M3 Segmented Button toggle */}
         <Tabs
-          class="flex-row gap-1 rounded-(--radius-md) border border-border bg-muted p-1"
-          indicatorClass="inset-y-1 rounded-(--radius-sm) bg-card"
+          class="flex-row gap-1 rounded-full border border-border bg-surface-container p-1"
+          indicatorClass="inset-y-1 rounded-full bg-secondary"
         >
           <Tab
             selected={editorMode() === "single"}
             onPress={() => editorMode.set("single")}
-            class="group flex-1 items-center justify-center rounded-(--radius-sm) py-2"
+            class="group flex-1 items-center justify-center rounded-full py-2.5"
           >
-            <Text class="text-xs font-semibold text-muted-foreground group-selected:text-foreground">
+            <Text class="text-xs font-semibold text-muted-foreground group-selected:text-secondary-foreground">
               Faccia Singola
             </Text>
           </Tab>
           <Tab
             selected={editorMode() === "net"}
             onPress={() => editorMode.set("net")}
-            class="group flex-1 items-center justify-center rounded-(--radius-sm) py-2"
+            class="group flex-1 items-center justify-center rounded-full py-2.5"
           >
-            <Text class="text-xs font-semibold text-muted-foreground group-selected:text-foreground">
+            <Text class="text-xs font-semibold text-muted-foreground group-selected:text-secondary-foreground">
               Rete 2D Completa
             </Text>
           </Tab>
@@ -163,7 +165,7 @@ export function ColorsPage() {
 
         {/* Single Face Editor with 4-edge neighbor colors and ±90° rotate */}
         <If when={editorMode() === "single"}>
-          <Card>
+          <Card variant="elevated">
             <View class="flex-row items-center justify-between">
               <AppButton
                 icon="chevronLeft"
@@ -272,8 +274,8 @@ export function ColorsPage() {
                   return (
                     <BaseButton
                       onPress={() => activeFaceIdx.set(idx())}
-                      class={`flex-1 flex-row items-center justify-center gap-1 rounded-(--radius-sm) border py-2 ${
-                        isCurr() ? "border-primary bg-accent" : "border-border bg-muted"
+                      class={`flex-1 flex-row items-center justify-center gap-1 rounded-full border py-2 ${
+                        isCurr() ? "border-primary bg-accent" : "border-border bg-surface-container-low"
                       }`}
                     >
                       <View
@@ -291,7 +293,7 @@ export function ColorsPage() {
 
         {/* Full 2D Cross Net */}
         <If when={editorMode() === "net"}>
-          <Card>
+          <Card variant="elevated">
             <Scroll horizontal scrollbar={false} contentClass="items-center justify-center py-2 px-1">
               <View class="items-center gap-1.5">
                 {renderNetFace("U")}
@@ -310,7 +312,7 @@ export function ColorsPage() {
         <AppButton
           label="Risolvi questo cubo"
           icon="sparkles"
-          variant="success"
+          variant="primary"
           size="lg"
           disabled={!validation().isValid || isBusy()}
           onPress={solveCurrentCube}

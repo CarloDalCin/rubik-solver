@@ -34,10 +34,18 @@ import {
 } from '../utils/colorClassifier';
 import { validateCubeState } from '../utils/cubeValidator';
 
-interface CameraScannerModalProps {
+interface CameraScannerBaseProps {
+  onApplyScannedState: (state: FaceletState, autoSolve?: boolean) => void;
+  onAfterApply?: () => void;
+}
+
+interface CameraScannerViewProps extends CameraScannerBaseProps {
+  isActive: boolean;
+}
+
+interface CameraScannerModalProps extends CameraScannerBaseProps {
   isOpen: boolean;
   onClose: () => void;
-  onApplyScannedState: (state: FaceletState, autoSolve?: boolean) => void;
 }
 
 const PALETTE: CubeColor[] = ['W', 'Y', 'G', 'B', 'O', 'R'];
@@ -57,12 +65,11 @@ const renderTurnArrow = (dir: TurnDirection, className = 'w-5 h-5') => {
   }
 };
 
-export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
-  isOpen,
-  onClose,
+export const CameraScannerView: React.FC<CameraScannerViewProps> = ({
+  isActive,
   onApplyScannedState,
+  onAfterApply,
 }) => {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -105,97 +112,53 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
       setCameraError(null);
 
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        setCameraError('Fotocamera non disponibile in questo browser. Usa "Foto" per acquisire le 6 facce.');
+        setCameraError('Fotocamera non disponibile in questo browser. Usa "Foto / Galleria" per acquisire le 6 facce.');
         return;
       }
 
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: { ideal: mode },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-          },
-          audio: false,
-        });
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: mode },
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+            },
+            audio: false,
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
         streamRef.current = stream;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           await videoRef.current.play();
         }
         setCameraActive(true);
-      } catch (err: any) {
-        const msg =
-          err?.name === 'NotAllowedError'
-            ? 'Permesso fotocamera negato. Abilita la fotocamera oppure usa "Foto".'
-            : 'Impossibile accedere alla fotocamera. Usa "Foto" per acquisire le 6 facce.';
-        setCameraError(msg);
+      } catch {
+        setCameraError('Permesso fotocamera negato o dispositivo assente. Puoi caricare o scattare una foto dal dispositivo.');
       }
     },
     [stopCamera]
   );
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (isOpen) {
-      if (!dialog.open) dialog.showModal();
+    if (isActive) {
       startCamera(facingMode);
     } else {
       stopCamera();
-      if (dialog.open) dialog.close();
+      if (arrowTimerRef.current) clearTimeout(arrowTimerRef.current);
     }
-  }, [isOpen, facingMode, startCamera, stopCamera]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    const handleClose = () => {
-      dialog.returnValue = '';
-      stopCamera();
-      onClose();
-    };
-
-    dialog.addEventListener('close', handleClose);
-
-    let pressedOutside = false;
-    const isOutside = (e: PointerEvent) => {
-      const r = dialog.getBoundingClientRect();
-      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-    };
-    const onPointerDown = (e: PointerEvent) => {
-      pressedOutside = isOutside(e);
-    };
-    const onPointerUp = (e: PointerEvent) => {
-      if (pressedOutside && isOutside(e) && !('closedBy' in HTMLDialogElement.prototype)) {
-        dialog.close();
-      }
-      pressedOutside = false;
-    };
-
-    dialog.addEventListener('pointerdown', onPointerDown);
-    dialog.addEventListener('pointerup', onPointerUp);
-
     return () => {
-      dialog.removeEventListener('close', handleClose);
-      dialog.removeEventListener('pointerdown', onPointerDown);
-      dialog.removeEventListener('pointerup', onPointerUp);
-    };
-  }, [onClose, stopCamera]);
-
-  useEffect(
-    () => () => {
       stopCamera();
       if (arrowTimerRef.current) clearTimeout(arrowTimerRef.current);
-    },
-    [stopCamera]
-  );
+    };
+  }, [isActive, facingMode, startCamera, stopCamera]);
 
+  // Live 3x3 reticle sampling while camera is running
   useEffect(() => {
-    if (!isOpen || !cameraActive) return;
-
+    if (!isActive || !cameraActive) return;
     const anchors: Partial<Record<CubeColor, LabColor>> = { ...STANDARD_CUBE_LAB };
     for (const f of SCAN_FACE_ORDER) {
       const labs = faceLabs[f];
@@ -203,17 +166,15 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
         anchors[SCAN_FACE_EXPECTED_CENTER[f]] = labs[4];
       }
     }
-
-    const timer = setInterval(() => {
+    const id = setInterval(() => {
       const video = videoRef.current;
       if (!video || video.readyState < 2) return;
       const cells = sampleFaceGridFromImageSource(video, 0.72);
       if (!cells) return;
       setLivePreview(cells.map((c) => classifyCellLive(c.lab, anchors).color));
     }, 180);
-
-    return () => clearInterval(timer);
-  }, [isOpen, cameraActive, faceLabs]);
+    return () => clearInterval(id);
+  }, [isActive, cameraActive, faceLabs]);
 
   const classifiedFaces = useMemo(() => classifyCapturedFaces(faceLabs), [faceLabs]);
 
@@ -229,7 +190,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
   );
 
   const capturedCount = useMemo(
-    () => SCAN_FACE_ORDER.filter((f) => !!faceLabs[f]).length,
+    () => SCAN_FACE_ORDER.filter((f) => Boolean(faceLabs[f])).length,
     [faceLabs]
   );
 
@@ -265,29 +226,60 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
     return `Orientamento corretto automaticamente: ${list.join(', ')}`;
   }, [autoOrientResult]);
 
-  const saveLabsForFace = useCallback(
-    (face: Face, labs: LabColor[]) => {
-      setFaceLabs((prev) => ({ ...prev, [face]: labs }));
-      setManualOverrides((prev) => {
-        const next = { ...prev };
-        delete next[face];
-        return next;
-      });
-      const nextIdx = SCAN_FACE_ORDER.findIndex((f, i) => i > stepIdx && !faceLabs[f]);
+  const advanceToNextStep = useCallback(
+    (fromIdx: number) => {
+      const nextIdx = SCAN_FACE_ORDER.findIndex((f, i) => i > fromIdx && !faceLabs[f]);
       if (nextIdx !== -1) {
         setStepIdx(nextIdx);
         triggerArrowFlash();
       }
     },
-    [faceLabs, stepIdx, triggerArrowFlash]
+    [faceLabs, triggerArrowFlash]
   );
 
-  const rotateCapturedFace = (quarterTurns: number) => {
-    setFaceLabs((prev) => {
-      const labs = prev[activeFace];
-      if (!labs) return prev;
-      return { ...prev, [activeFace]: rotateFaceGridCW(labs, quarterTurns) };
+  const handleCapture = () => {
+    const video = videoRef.current;
+    if (!video || video.readyState < 2) return;
+    const cells = sampleFaceGridFromImageSource(video, 0.72);
+    if (!cells) return;
+
+    setFaceLabs((prev) => ({ ...prev, [activeFace]: cells.map((c) => c.lab) }));
+    setManualOverrides((prev) => {
+      const next = { ...prev };
+      delete next[activeFace];
+      return next;
     });
+
+    advanceToNextStep(stepIdx);
+  };
+
+  const handleUploadFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const cells = sampleFaceGridFromImageSource(img, 0.78);
+      URL.revokeObjectURL(url);
+      if (cells) {
+        setFaceLabs((prev) => ({ ...prev, [activeFace]: cells.map((c) => c.lab) }));
+        setManualOverrides((prev) => {
+          const next = { ...prev };
+          delete next[activeFace];
+          return next;
+        });
+        advanceToNextStep(stepIdx);
+      }
+    };
+    img.onerror = () => URL.revokeObjectURL(url);
+    img.src = url;
+    e.target.value = '';
+  };
+
+  const handleRotateCapturedFace = (quarterTurnsCW: number) => {
+    const labs = faceLabs[activeFace];
+    if (!labs) return;
+    setFaceLabs((prev) => ({ ...prev, [activeFace]: rotateFaceGridCW(labs, quarterTurnsCW) }));
     setManualOverrides((prev) => {
       const next = { ...prev };
       delete next[activeFace];
@@ -295,143 +287,105 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
     });
   };
 
-  const handleCaptureFrame = () => {
-    const video = videoRef.current;
-    if (!video || video.readyState < 2) return;
-    const cells = sampleFaceGridFromImageSource(video, 0.72);
-    if (!cells) return;
-    saveLabsForFace(activeFace, cells.map((c) => c.lab));
-  };
-
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      const cells = sampleFaceGridFromImageSource(img, 0.8);
-      URL.revokeObjectURL(url);
-      if (cells) saveLabsForFace(activeFace, cells.map((c) => c.lab));
-    };
-    img.onerror = () => URL.revokeObjectURL(url);
-    img.src = url;
-    e.target.value = '';
-  };
-
-  const handleCellOverride = (idx: number) => {
-    if (idx === 4) return;
+  const handleOverrideCell = (cellIdx: number) => {
+    if (!faceLabs[activeFace] || cellIdx === 4) return;
     setManualOverrides((prev) => ({
       ...prev,
-      [activeFace]: { ...(prev[activeFace] || {}), [idx]: brushColor },
+      [activeFace]: {
+        ...(prev[activeFace] || {}),
+        [cellIdx]: brushColor,
+      },
     }));
+  };
+
+  const handleJumpStep = (nextIdx: number) => {
+    setStepIdx(nextIdx);
+    triggerArrowFlash();
   };
 
   const handleApply = (autoSolve: boolean) => {
     if (!assembledState) return;
     onApplyScannedState(assembledState, autoSolve);
-    dialogRef.current?.close();
+    onAfterApply?.();
   };
 
-  const activeColors = getFaceColors(activeFace);
+  const currentFaceColors = getFaceColors(activeFace);
 
   return (
-    <dialog
-      ref={dialogRef}
-      aria-labelledby="scanner-dialog-title"
-      className="scanner-dialog"
-      {...({ closedby: 'any' } as any)}
-    >
-      <div className="scanner-shell">
-        <div className="scanner-header">
-          <div>
-            <h1 id="scanner-dialog-title" className="scanner-title">
-              <Camera className="w-5 h-5 icon-accent" aria-hidden="true" />
-              Scansiona Cubo
-            </h1>
-            <p className="scanner-subtitle">
-              Acquisizione guidata ({capturedCount}/6) con frecce di rotazione e calibrazione automatica
-            </p>
+    <div className="scanner-view-body">
+      {/* 6-face progress pills */}
+      <div className="scanner-steps" role="tablist" aria-label="Fasi di scansione">
+        {SCAN_STEPS.map((step, i) => {
+          const isCaptured = Boolean(faceLabs[step.face]);
+          const isCurr = i === stepIdx;
+          return (
+            <button
+              key={step.face}
+              type="button"
+              role="tab"
+              aria-selected={isCurr}
+              className={`scanner-step-pill ${isCurr ? 'is-current' : ''} ${isCaptured ? 'is-done' : ''}`}
+              onClick={() => handleJumpStep(i)}
+            >
+              <span
+                className="step-dot"
+                style={{ backgroundColor: CUBE_COLOR_HEX[step.centerColor] }}
+              />
+              <span>{step.face}</span>
+              {isCaptured && <Check className="w-3 h-3" aria-hidden="true" />}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Prominent Directional Turn-Arrow Guide Banner */}
+      <div className="scanner-turn-banner" role="status" aria-live="polite">
+        <div className="scanner-turn-icon-box" aria-hidden="true">
+          {renderTurnArrow(activeStep.turnFromPrev, 'w-5 h-5')}
+        </div>
+        <div className="scanner-turn-copy">
+          <div className="scanner-turn-top">
+            <strong>{activeStep.arrowLabel}</strong>
+            <span className="m3-badge">{capturedCount}/6</span>
           </div>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => dialogRef.current?.close()}
-            aria-label="Chiudi scanner"
-          >
-            <X className="w-5 h-5" aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className="scanner-face-pills" role="group" aria-label="Fasi scansione">
-          {SCAN_STEPS.map((s, idx) => {
-            const done = !!faceLabs[s.face];
-            const isCurrent = idx === stepIdx;
-            return (
-              <button
-                key={s.face}
-                type="button"
-                className={`face-pill ${isCurrent ? 'is-current' : ''} ${done ? 'is-done' : ''}`}
-                onClick={() => {
-                  setStepIdx(idx);
-                  triggerArrowFlash();
-                }}
-              >
-                <span className="color-dot" style={{ backgroundColor: CUBE_COLOR_HEX[s.centerColor] }} />
-                <span>{s.face}</span>
-                {done && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Directional Turn Instruction Banner */}
-        <div className="scanner-guide">
-          <div className="scanner-arrow-badge">{renderTurnArrow(activeStep.turnFromPrev)}</div>
-          <div style={{ flex: 1 }}>
-            <p style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{activeStep.arrowLabel}</p>
-            <p>{activeStep.instruction}</p>
-            <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.2rem', fontSize: '0.74rem' }}>
-              {activeStep.prevFace && (
-                <span>
-                  Prec: <strong>{activeStep.prevFace}</strong> ({CUBE_COLOR_NAMES[SCAN_FACE_EXPECTED_CENTER[activeStep.prevFace]]})
-                </span>
-              )}
-              {activeStep.nextFace && (
-                <span style={{ color: 'var(--accent)' }}>
-                  Pross: <strong>{activeStep.nextFace}</strong> ({CUBE_COLOR_NAMES[SCAN_FACE_EXPECTED_CENTER[activeStep.nextFace]]})
-                </span>
-              )}
-            </div>
+          <p>{activeStep.instruction}</p>
+          <div className="scanner-turn-refs">
+            {activeStep.prevFace && (
+              <span>
+                Prec: <strong>{activeStep.prevFace}</strong> ({CUBE_COLOR_NAMES[SCAN_FACE_EXPECTED_CENTER[activeStep.prevFace]]})
+              </span>
+            )}
+            {activeStep.nextFace && (
+              <span className="is-next">
+                Pross: <strong>{activeStep.nextFace}</strong> ({CUBE_COLOR_NAMES[SCAN_FACE_EXPECTED_CENTER[activeStep.nextFace]]})
+              </span>
+            )}
           </div>
         </div>
+      </div>
 
-        <div className="scanner-body">
+      {/* Viewfinder + Controls */}
+      <div className="scanner-grid">
+        <div className="scanner-camera-col">
           <div className="scanner-viewport">
-            <video
-              ref={videoRef}
-              playsInline
-              muted
-              autoPlay
-              className={`scanner-video ${cameraActive ? 'is-live' : ''}`}
-            />
+            <video ref={videoRef} playsInline muted className="scanner-video" />
 
-            {/* 4-edge neighbor reference pills around the viewport */}
-            <div className="vp-edge vp-top">
-              <span className="color-dot-xs" style={{ backgroundColor: CUBE_COLOR_HEX[activeStep.neighbors.top.color] }} />
-              <span>↑ {FACE_SHORT_NAMES[activeStep.neighbors.top.face]}</span>
+            {/* 4-edge neighbor color guide pills */}
+            <div className="scanner-edge-guide is-top">
+              <span className="edge-dot" style={{ backgroundColor: CUBE_COLOR_HEX[activeStep.neighbors.top.color] }} />
+              ↑ {FACE_SHORT_NAMES[activeStep.neighbors.top.face]}
             </div>
-            <div className="vp-edge vp-bottom">
-              <span className="color-dot-xs" style={{ backgroundColor: CUBE_COLOR_HEX[activeStep.neighbors.bottom.color] }} />
-              <span>↓ {FACE_SHORT_NAMES[activeStep.neighbors.bottom.face]}</span>
+            <div className="scanner-edge-guide is-bottom">
+              <span className="edge-dot" style={{ backgroundColor: CUBE_COLOR_HEX[activeStep.neighbors.bottom.color] }} />
+              ↓ {FACE_SHORT_NAMES[activeStep.neighbors.bottom.face]}
             </div>
-            <div className="vp-edge vp-left">
-              <span className="color-dot-xs" style={{ backgroundColor: CUBE_COLOR_HEX[activeStep.neighbors.left.color] }} />
-              <span>{activeStep.prevFace ? `Prec: ${activeStep.neighbors.left.face}` : activeStep.neighbors.left.face}</span>
+            <div className="scanner-edge-guide is-left">
+              <span className="edge-dot" style={{ backgroundColor: CUBE_COLOR_HEX[activeStep.neighbors.left.color] }} />
+              {activeStep.prevFace ? `Prec: ${activeStep.neighbors.left.face}` : activeStep.neighbors.left.face}
             </div>
-            <div className="vp-edge vp-right">
-              <span className="color-dot-xs" style={{ backgroundColor: CUBE_COLOR_HEX[activeStep.neighbors.right.color] }} />
-              <span>{activeStep.nextFace ? `${activeStep.neighbors.right.face} (Pross)` : activeStep.neighbors.right.face}</span>
+            <div className="scanner-edge-guide is-right">
+              <span className="edge-dot" style={{ backgroundColor: CUBE_COLOR_HEX[activeStep.neighbors.right.color] }} />
+              {activeStep.nextFace ? `${activeStep.neighbors.right.face} (Pross)` : activeStep.neighbors.right.face}
             </div>
 
             {cameraActive && (
@@ -444,202 +398,315 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
               </div>
             )}
 
+            {/* Animated directional arrow overlay */}
             {showArrowOverlay && activeStep.turnFromPrev !== 'start' && (
-              <div className="scanner-turn-overlay" aria-hidden="true">
-                <div className="scanner-turn-pill">
-                  {renderTurnArrow(activeStep.turnFromPrev, 'w-6 h-6')}
+              <div className="scanner-arrow-overlay" aria-hidden="true">
+                <div className="scanner-arrow-chip">
+                  {renderTurnArrow(activeStep.turnFromPrev, 'w-5 h-5')}
                   <span>{activeStep.arrowLabel}</span>
                 </div>
               </div>
             )}
 
             {cameraError && (
-              <div className="scanner-error">
-                <AlertCircle className="w-6 h-6 icon-warning" aria-hidden="true" />
+              <div className="scanner-fallback">
+                <AlertCircle className="w-7 h-7" aria-hidden="true" />
                 <p>{cameraError}</p>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => startCamera(facingMode)}>
-                  <RefreshCw className="w-4 h-4" aria-hidden="true" />
-                  Riprova fotocamera
-                </button>
+                <div className="scanner-fallback-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => startCamera(facingMode)}
+                  >
+                    <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                    <span>Riprova fotocamera</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-tonal btn-sm"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Upload className="w-4 h-4" aria-hidden="true" />
+                    <span>Foto / Galleria</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
 
-          <div className="scanner-review">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={handleUploadFile}
+            style={{ display: 'none' }}
+          />
+
+          <div className="scanner-controls-bar">
+            <button
+              type="button"
+              className="btn btn-outlined btn-sm"
+              onClick={() => setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))}
+              title="Cambia fotocamera"
+              aria-label="Cambia fotocamera"
+            >
+              <RefreshCw className="w-4 h-4" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ flex: 1 }}
+              onClick={handleCapture}
+              disabled={!cameraActive}
+            >
+              <Camera className="w-4 h-4" aria-hidden="true" />
+              <span>Scatta Faccia {activeFace}</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-tonal btn-sm"
+              onClick={() => fileInputRef.current?.click()}
+              title="Scatta o carica una foto"
+            >
+              <Upload className="w-4 h-4" aria-hidden="true" />
+              <span>Foto</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-outlined btn-sm"
+              onClick={triggerArrowFlash}
+              title="Mostra freccia di rotazione"
+              aria-label="Mostra freccia di rotazione"
+            >
+              {renderTurnArrow(activeStep.turnFromPrev, 'w-4 h-4')}
+            </button>
+          </div>
+
+          <div className="scanner-nav-row">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => handleJumpStep(Math.max(0, stepIdx - 1))}
+              disabled={stepIdx === 0}
+            >
+              <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+              <span>Faccia prec.</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => handleJumpStep(Math.min(SCAN_STEPS.length - 1, stepIdx + 1))}
+              disabled={stepIdx === SCAN_STEPS.length - 1}
+            >
+              <span>Prossima faccia</span>
+              <ChevronRight className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        {/* Review & Orientation Controls Column */}
+        <div className="scanner-review-col">
+          <div className="scanner-review-card">
             <div className="scanner-review-head">
-              <span>{activeColors ? 'Ruota o tocca per correggere' : 'Non ancora acquisita'}</span>
-              {activeColors && (
+              <div>
+                <strong>Faccia {activeFace} — {activeStep.faceTitle}</strong>
+                <span>{currentFaceColors ? 'Ruota se necessario o tocca per correggere' : 'Inquadra o carica una foto'}</span>
+              </div>
+              {currentFaceColors && (
                 <button
                   type="button"
-                  className="text-btn"
-                  onClick={() =>
+                  className="btn btn-tonal btn-sm"
+                  onClick={() => {
                     setFaceLabs((prev) => {
                       const next = { ...prev };
                       delete next[activeFace];
                       return next;
-                    })
-                  }
+                    });
+                  }}
                 >
                   Riscatta
                 </button>
               )}
             </div>
 
-            <div className="scanner-grid-3x3">
-              {Array.from({ length: 9 }, (_, idx) => {
-                const col = activeColors ? activeColors[idx] : idx === 4 ? activeStep.centerColor : null;
-                return (
-                  <button
-                    key={idx}
-                    type="button"
-                    disabled={!activeColors || idx === 4}
-                    onClick={() => handleCellOverride(idx)}
-                    className={`scanner-sticker ${idx === 4 ? 'is-center' : ''}`}
-                    style={col ? { backgroundColor: CUBE_COLOR_HEX[col] } : undefined}
-                    aria-label={col ? `Faccetta ${idx + 1}: ${CUBE_COLOR_NAMES[col]}` : `Faccetta ${idx + 1} vuota`}
-                  >
-                    {idx === 4 ? <span className="sticker-tag">{activeFace}</span> : null}
-                  </button>
-                );
-              })}
+            <div className="scanner-neighbor-wrap">
+              <span className="neighbor-pill">
+                <span className="edge-dot" style={{ backgroundColor: CUBE_COLOR_HEX[activeStep.neighbors.top.color] }} />
+                ↑ Sopra: {FACE_SHORT_NAMES[activeStep.neighbors.top.face]} ({CUBE_COLOR_NAMES[activeStep.neighbors.top.color]})
+              </span>
+
+              <div className="scanner-neighbor-mid">
+                <span
+                  className="neighbor-side-bar"
+                  title={`Sinistra: ${FACE_SHORT_NAMES[activeStep.neighbors.left.face]}`}
+                  style={{ backgroundColor: CUBE_COLOR_HEX[activeStep.neighbors.left.color] }}
+                />
+                <div className="scanner-mini-grid">
+                  {Array.from({ length: 9 }, (_, i) => {
+                    const color = currentFaceColors?.[i] ?? null;
+                    const isCenter = i === 4;
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        className={`mini-cell ${color ? '' : 'is-empty'} ${isCenter ? 'is-center' : ''}`}
+                        style={color ? { backgroundColor: CUBE_COLOR_HEX[color] } : undefined}
+                        disabled={!color || isCenter}
+                        onClick={() => handleOverrideCell(i)}
+                        aria-label={`Faccia ${activeFace} cella ${i + 1}`}
+                      >
+                        {isCenter && <span>{activeFace}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+                <span
+                  className="neighbor-side-bar"
+                  title={`Destra: ${FACE_SHORT_NAMES[activeStep.neighbors.right.face]}`}
+                  style={{ backgroundColor: CUBE_COLOR_HEX[activeStep.neighbors.right.color] }}
+                />
+              </div>
+
+              <span className="neighbor-pill">
+                <span className="edge-dot" style={{ backgroundColor: CUBE_COLOR_HEX[activeStep.neighbors.bottom.color] }} />
+                ↓ Sotto: {FACE_SHORT_NAMES[activeStep.neighbors.bottom.face]} ({CUBE_COLOR_NAMES[activeStep.neighbors.bottom.color]})
+              </span>
             </div>
 
-            <div style={{ display: 'flex', gap: '0.4rem' }}>
+            <div className="scanner-rotate-row">
               <button
                 type="button"
-                className="btn btn-secondary btn-sm flex-1"
+                className="btn btn-outlined btn-sm"
+                style={{ flex: 1 }}
                 disabled={!faceLabs[activeFace]}
-                onClick={() => rotateCapturedFace(-1)}
+                onClick={() => handleRotateCapturedFace(-1)}
               >
-                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                -90°
+                <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                <span>Ruota -90°</span>
               </button>
               <button
                 type="button"
-                className="btn btn-secondary btn-sm flex-1"
+                className="btn btn-outlined btn-sm"
+                style={{ flex: 1 }}
                 disabled={!faceLabs[activeFace]}
-                onClick={() => rotateCapturedFace(1)}
+                onClick={() => handleRotateCapturedFace(1)}
               >
-                <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
-                +90°
+                <RotateCw className="w-4 h-4" aria-hidden="true" />
+                <span>Ruota +90°</span>
               </button>
             </div>
 
-            <div className="scanner-brush-row" role="group" aria-label="Colore per correzione rapida">
+            <div className="scanner-brush-row" role="group" aria-label="Colore correzione rapida">
               {PALETTE.map((col) => (
                 <button
                   key={col}
                   type="button"
-                  onClick={() => setBrushColor(col)}
-                  className={`brush-swatch ${brushColor === col ? 'is-selected' : ''}`}
+                  className={`brush-dot ${brushColor === col ? 'is-active' : ''}`}
                   style={{ backgroundColor: CUBE_COLOR_HEX[col] }}
-                  aria-label={`Correggi con ${CUBE_COLOR_NAMES[col]}`}
+                  onClick={() => setBrushColor(col)}
+                  aria-label={`Pennello ${CUBE_COLOR_NAMES[col]}`}
                   title={CUBE_COLOR_NAMES[col]}
                 />
               ))}
             </div>
           </div>
-        </div>
 
-        <div className="scanner-actions-row">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => {
-              setStepIdx((i) => Math.max(0, i - 1));
-              triggerArrowFlash();
-            }}
-            disabled={stepIdx === 0}
-            aria-label="Faccia precedente"
-          >
-            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-          </button>
-
-          <button type="button" className="btn btn-primary flex-1" onClick={handleCaptureFrame} disabled={!cameraActive}>
-            <Camera className="w-4 h-4" aria-hidden="true" />
-            Scatta Faccia {activeFace}
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => fileInputRef.current?.click()}
-            title="Carica una foto della faccia"
-          >
-            <Upload className="w-4 h-4" aria-hidden="true" />
-            <span className="hide-xs">Foto</span>
-          </button>
-          <input ref={fileInputRef} type="file" accept="image/*" capture="environment" hidden onChange={handlePhotoUpload} />
-
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={triggerArrowFlash}
-            title="Mostra freccia di rotazione"
-          >
-            {renderTurnArrow(activeStep.turnFromPrev, 'w-4 h-4')}
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))}
-            aria-label="Cambia fotocamera"
-            title="Cambia fotocamera"
-          >
-            <RefreshCw className="w-4 h-4" aria-hidden="true" />
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => {
-              setStepIdx((i) => Math.min(SCAN_STEPS.length - 1, i + 1));
-              triggerArrowFlash();
-            }}
-            disabled={stepIdx === SCAN_STEPS.length - 1}
-            aria-label="Faccia successiva"
-          >
-            <ChevronRight className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
-
-        {autoFixMessage && (
-          <div className="scanner-guide" style={{ borderColor: 'rgba(20,184,166,0.45)', color: 'var(--accent)' }}>
-            <Wand2 className="w-4 h-4" aria-hidden="true" />
-            <span>{autoFixMessage}</span>
-          </div>
-        )}
-
-        <div className="scanner-footer">
-          {scanValidation ? (
-            <div className={`scanner-status ${scanValidation.isValid ? 'is-ok' : 'is-err'}`}>
-              {scanValidation.isValid ? (
-                <>
-                  <Check className="w-4 h-4" aria-hidden="true" />
-                  <span>Cubo valido e pronto da risolvere!</span>
-                </>
-              ) : (
-                <>
-                  <AlertCircle className="w-4 h-4" aria-hidden="true" />
-                  <span>{scanValidation.errors[0]}</span>
-                </>
-              )}
+          {autoFixMessage && (
+            <div className="scanner-autofix-note">
+              <Wand2 className="w-4 h-4" aria-hidden="true" />
+              <span>{autoFixMessage}</span>
             </div>
-          ) : (
-            <span className="scanner-hint">Scansiona tutte e 6 le facce per applicare lo stato.</span>
           )}
 
-          <div className="scanner-footer-btns">
-            <button type="button" className="btn btn-secondary" disabled={!assembledState} onClick={() => handleApply(false)}>
-              Applica al Cubo
+          {capturedCount === 6 && scanValidation && !scanValidation.isValid && (
+            <div className="scanner-error-note">
+              <AlertCircle className="w-4 h-4" aria-hidden="true" />
+              <span>{scanValidation.errors[0]}</span>
+            </div>
+          )}
+
+          <div className="scanner-apply-row">
+            <button
+              type="button"
+              className="btn btn-tonal"
+              style={{ flex: 1 }}
+              disabled={!assembledState}
+              onClick={() => handleApply(false)}
+            >
+              <Check className="w-4 h-4" aria-hidden="true" />
+              <span>Applica</span>
             </button>
-            <button type="button" className="btn btn-accent" disabled={!scanValidation?.isValid} onClick={() => handleApply(true)}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ flex: 1 }}
+              disabled={!scanValidation?.isValid}
+              onClick={() => handleApply(true)}
+            >
               <Sparkles className="w-4 h-4" aria-hidden="true" />
-              Applica e Risolvi
+              <span>Applica e Risolvi</span>
             </button>
           </div>
         </div>
+      </div>
+    </div>
+  );
+};
+
+export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
+  isOpen,
+  onClose,
+  onApplyScannedState,
+}) => {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (isOpen) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [isOpen]);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="scanner-dialog"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) onClose();
+      }}
+      aria-labelledby="scanner-dialog-title"
+    >
+      <div className="scanner-sheet">
+        <div className="scanner-head">
+          <div>
+            <h2 id="scanner-dialog-title">Scanner Fotocamera Guidato</h2>
+            <p className="subtle-note">Segui la freccia di rotazione e verifica i colori adiacenti</p>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onClose}
+            aria-label="Chiudi scanner"
+          >
+            <X className="w-5 h-5" aria-hidden="true" />
+          </button>
+        </div>
+        <CameraScannerView
+          isActive={isOpen}
+          onApplyScannedState={onApplyScannedState}
+          onAfterApply={onClose}
+        />
       </div>
     </dialog>
   );

@@ -37,8 +37,9 @@ export function AlgebraPage() {
                 return (
                   <BaseButton
                     onPress={() => setInspectedMove(m() as MoveNotation)}
-                    class={`h-10 items-center justify-center rounded-(--radius-sm) border ${
-                      active() ? "bg-primary border-primary" : "bg-muted border-border"
+                    android={{ ripple: { color: "rgba(0,106,98,0.16)" } }}
+                    class={`h-10 items-center justify-center rounded-full border ${
+                      active() ? "bg-primary border-primary" : "bg-surface-container-low border-border"
                     }`}
                   >
                     <Text
@@ -60,16 +61,16 @@ export function AlgebraPage() {
         </Card>
 
         {/* 3x3 Rotation Matrix */}
-        <Card>
+        <Card variant="elevated">
           <CardHeader title="Matrice di rotazione R₃ₓ₃ (Rodrigues)" />
-          <View class="rounded-(--radius-md) border border-border bg-muted p-4 items-center">
-            <Text class="font-mono text-base font-bold text-primary">
+          <View class="rounded-(--radius-md) bg-accent p-4 items-center">
+            <Text class="font-mono text-base font-bold text-accent-foreground">
               {`┌ ${formatMatrixRow(tr().rotationMatrix[0])} ┐`}
             </Text>
-            <Text class="font-mono text-base font-bold text-primary">
+            <Text class="font-mono text-base font-bold text-accent-foreground">
               {`│ ${formatMatrixRow(tr().rotationMatrix[1])} │`}
             </Text>
-            <Text class="font-mono text-base font-bold text-primary">
+            <Text class="font-mono text-base font-bold text-accent-foreground">
               {`└ ${formatMatrixRow(tr().rotationMatrix[2])} ┘`}
             </Text>
           </View>
@@ -84,24 +85,24 @@ export function AlgebraPage() {
         </Card>
 
         {/* Geometric Parameters */}
-        <Card>
+        <Card variant="filled">
           <CardHeader title="Parametri geometrici in ℝ³" />
           <View class="gap-2">
-            <View class="flex-row items-center justify-between py-1 border-b border-border">
+            <View class="flex-row items-center justify-between py-1 border-b border-border/50">
               <Text class="text-xs text-muted-foreground">Asse di rotazione u</Text>
               <Text class="font-mono text-xs font-bold text-foreground">
                 {`(${tr().axis[0]}, ${tr().axis[1]}, ${tr().axis[2]})`}
               </Text>
             </View>
-            <View class="flex-row items-center justify-between py-1 border-b border-border">
+            <View class="flex-row items-center justify-between py-1 border-b border-border/50">
               <Text class="text-xs text-muted-foreground">Angolo θ (mano destra)</Text>
               <Text class="font-mono text-xs font-bold text-foreground">{`${tr().angleDeg}°`}</Text>
             </View>
-            <View class="flex-row items-center justify-between py-1 border-b border-border">
+            <View class="flex-row items-center justify-between py-1 border-b border-border/50">
               <Text class="text-xs text-muted-foreground">Equazione piano attivo</Text>
               <Text class="font-mono text-xs font-bold text-foreground">{planeEquation(tr().layerNormal)}</Text>
             </View>
-            <View class="flex-row items-center justify-between py-1 border-b border-border">
+            <View class="flex-row items-center justify-between py-1 border-b border-border/50">
               <Text class="text-xs text-muted-foreground">Ordine permutazione Pᵏ = I₅₄</Text>
               <Text class="font-mono text-xs font-bold text-foreground">{`k = ${tr().order}`}</Text>
             </View>
@@ -113,12 +114,12 @@ export function AlgebraPage() {
         </Card>
 
         {/* Cycle decomposition */}
-        <Card>
+        <Card variant="outlined">
           <CardHeader title="Cicli di permutazione P₅₄×₅₄" />
           <View class="flex-row flex-wrap gap-1.5">
             <Each of={[...tr().cycles]} key={(c) => c.join("-")}>
               {(cycle) => (
-                <View class="rounded-(--radius-sm) border border-border bg-muted px-2 py-1">
+                <View class="rounded-full bg-surface-container px-2.5 py-1">
                   <Text class="font-mono text-[11px] font-medium text-foreground">
                     {`(${cycle().map(formatFaceletIndex).join(" → ")})`}
                   </Text>

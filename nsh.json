@@ -1,14 +1,24 @@
 {
   "name": "Rubik Solver 3D",
   "id": "com.carlodalcin.rubiksolver",
-  "version": "1.0.0",
-  "build": 1,
+  "version": "1.1.0",
+  "build": 2,
   "entry": "nsh-app/App.tsx",
   "theme": "nsh-app/theme.json",
   "icon": "nsh-app/assets/icon.png",
   "appearance": "system",
   "statusBar": {
     "foreground": "auto"
+  },
+  "capabilities": {
+    "webview": {
+      "hosts": ["scanner.rubiksolver.app"],
+      "media": ["camera"]
+    },
+    "picker": true,
+    "statusBar": true,
+    "application": true,
+    "windows": true
   },
   "android": {
     "targetSdk": 35,

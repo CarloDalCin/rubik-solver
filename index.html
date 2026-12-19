@@ -4,19 +4,20 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0c0f14" />
+    <meta name="theme-color" content="#f6faf9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0e1514" media="(prefers-color-scheme: dark)" />
     <meta
       name="description"
-      content="Risolutore 3D per Cubo di Rubik con algoritmo Kociemba Two-Phase, scanner fotocamera, algebra lineare SO(3) e modalità semplificata per smartphone."
+      content="Risolutore 3D per Cubo di Rubik in Material Design 3 con algoritmo Kociemba Two-Phase, scanner fotocamera con frecce di orientamento, algebra lineare SO(3) e app Android nativa."
     />
     <link rel="manifest" href="/manifest.json" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <title>Rubik 3D Solver — Risolutore, Scanner &amp; Algebra Lineare</title>
+    <title>Rubik Solver 3D — Material 3, Kociemba &amp; SO(3)</title>
   </head>
   <body>
     <div id="root"></div>
@@ -29,7 +30,7 @@
           });
         } else {
           window.addEventListener('load', () => {
-            navigator.serviceWorker.register('/sw.js').catch((err) => console.log('SW error:', err));
+            navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch((err) => console.log('SW error:', err));
           });
         }
       }

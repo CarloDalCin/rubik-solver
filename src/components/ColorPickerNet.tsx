@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronLeft, ChevronRight, Grid, LayoutGrid } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Grid, LayoutGrid, RotateCcw, RotateCw } from 'lucide-react';
 import { CubeColor, Face, FaceletState } from '../types/cube';
 import {
   CUBE_COLOR_HEX,
@@ -8,31 +8,34 @@ import {
   FACE_OFFSETS,
   FACE_SHORT_NAMES,
 } from '../utils/cubeConstants';
+import { getScanStep, SCAN_FACE_ORDER } from '../utils/scanOrientation';
 
 interface ColorPickerNetProps {
   facelets: FaceletState;
   selectedColor: CubeColor;
   onSelectColor: (color: CubeColor) => void;
   onFaceletClick: (index: number) => void;
+  onRotateFace?: (face: Face, quarterTurns: number) => void;
   colorCounts: Record<CubeColor, number>;
   defaultView?: 'single' | 'net';
 }
 
 const COLORS: CubeColor[] = ['W', 'Y', 'G', 'B', 'O', 'R'];
-const SINGLE_FACE_ORDER: Face[] = ['F', 'R', 'B', 'L', 'U', 'D'];
 
 export const ColorPickerNet: React.FC<ColorPickerNetProps> = ({
   facelets,
   selectedColor,
   onSelectColor,
   onFaceletClick,
+  onRotateFace,
   colorCounts,
-  defaultView = 'net',
+  defaultView = 'single',
 }) => {
   const [viewMode, setViewMode] = useState<'single' | 'net'>(defaultView);
   const [activeFaceIdx, setActiveFaceIdx] = useState(0);
 
-  const activeFace = SINGLE_FACE_ORDER[activeFaceIdx];
+  const activeFace = SCAN_FACE_ORDER[activeFaceIdx];
+  const activeStep = getScanStep(activeFace);
   const activeOffset = FACE_OFFSETS[activeFace];
 
   const renderNetFace = (face: Face, gridColumn: number, gridRow: number) => {
@@ -71,9 +74,9 @@ export const ColorPickerNet: React.FC<ColorPickerNetProps> = ({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-      {/* Palette */}
-      <div className="palette-row" role="group" aria-label="Tavolozza colori">
+    <div className="m3-colors-wrap">
+      {/* Palette: 2-column M3 filter chips */}
+      <div className="palette-grid" role="group" aria-label="Tavolozza colori">
         {COLORS.map((col) => {
           const count = colorCounts[col] || 0;
           const isSelected = selectedColor === col;
@@ -86,11 +89,13 @@ export const ColorPickerNet: React.FC<ColorPickerNetProps> = ({
               className={`palette-chip ${isSelected ? 'is-selected' : ''}`}
               aria-pressed={isSelected}
             >
-              <span
-                className="palette-swatch"
-                style={{ backgroundColor: CUBE_COLOR_HEX[col] }}
-              />
-              <span>{CUBE_COLOR_NAMES[col]}</span>
+              <span className="palette-chip-left">
+                <span
+                  className="palette-swatch"
+                  style={{ backgroundColor: CUBE_COLOR_HEX[col] }}
+                />
+                <span>{CUBE_COLOR_NAMES[col]}</span>
+              </span>
               <span className={`palette-count ${isExact ? 'is-ok' : 'is-off'}`}>
                 {count}/9
               </span>
@@ -99,97 +104,141 @@ export const ColorPickerNet: React.FC<ColorPickerNetProps> = ({
         })}
       </div>
 
-      {/* View Toggle: Single Face (touch friendly) vs Full 2D Net */}
-      <div className="editor-view-toggle">
-        <span className="subtle-note">
-          {viewMode === 'single' ? 'Tocca le celle della faccia selezionata' : 'Sviluppo piano U-L-F-R-B-D'}
-        </span>
-        <div className="mode-switch" role="group" aria-label="Modalità editor colori">
-          <button
-            type="button"
-            className={`mode-switch-btn ${viewMode === 'single' ? 'is-active' : ''}`}
-            onClick={() => setViewMode('single')}
-          >
-            <Grid className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Faccia</span>
-          </button>
-          <button
-            type="button"
-            className={`mode-switch-btn ${viewMode === 'net' ? 'is-active' : ''}`}
-            onClick={() => setViewMode('net')}
-          >
-            <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Rete 2D</span>
-          </button>
-        </div>
+      {/* M3 Segmented Button Toggle */}
+      <div className="segmented-toggle" role="group" aria-label="Modalità editor colori">
+        <button
+          type="button"
+          className={`segmented-btn ${viewMode === 'single' ? 'is-active' : ''}`}
+          onClick={() => setViewMode('single')}
+          aria-pressed={viewMode === 'single'}
+        >
+          <Grid className="w-4 h-4" aria-hidden="true" />
+          <span>Faccia Singola</span>
+        </button>
+        <button
+          type="button"
+          className={`segmented-btn ${viewMode === 'net' ? 'is-active' : ''}`}
+          onClick={() => setViewMode('net')}
+          aria-pressed={viewMode === 'net'}
+        >
+          <LayoutGrid className="w-4 h-4" aria-hidden="true" />
+          <span>Rete 2D Completa</span>
+        </button>
       </div>
 
-      {/* Single Face View */}
-      {viewMode === 'single' && (
-        <div className="single-face-editor">
-          <div className="single-face-nav">
+      {viewMode === 'single' ? (
+        <div className="single-face-card">
+          <div className="single-face-head">
             <button
               type="button"
               className="icon-btn"
-              onClick={() => setActiveFaceIdx((i) => (i - 1 + SINGLE_FACE_ORDER.length) % SINGLE_FACE_ORDER.length)}
+              onClick={() => setActiveFaceIdx((i) => (i - 1 + SCAN_FACE_ORDER.length) % SCAN_FACE_ORDER.length)}
               aria-label="Faccia precedente"
             >
-              <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+              <ChevronLeft className="w-5 h-5" aria-hidden="true" />
             </button>
-            <span className="single-face-title">{FACE_NAMES[activeFace]}</span>
+            <div className="single-face-title">
+              <strong>{FACE_NAMES[activeFace]}</strong>
+              <span>{activeStep.shortHint}</span>
+            </div>
             <button
               type="button"
               className="icon-btn"
-              onClick={() => setActiveFaceIdx((i) => (i + 1) % SINGLE_FACE_ORDER.length)}
+              onClick={() => setActiveFaceIdx((i) => (i + 1) % SCAN_FACE_ORDER.length)}
               aria-label="Faccia successiva"
             >
-              <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              <ChevronRight className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
 
-          <div className="single-face-grid">
-            {Array.from({ length: 9 }, (_, i) => {
-              const idx = activeOffset + i;
-              const color = facelets[idx] || 'W';
-              const isCenter = i === 4;
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => onFaceletClick(idx)}
-                  className={`single-face-cell ${isCenter ? 'is-center' : ''}`}
-                  style={{ backgroundColor: CUBE_COLOR_HEX[color] }}
-                  aria-label={`${activeFace} faccetta ${i + 1}: ${CUBE_COLOR_NAMES[color]}`}
-                >
-                  {isCenter ? <span className="sticker-tag">{activeFace}</span> : null}
-                </button>
-              );
-            })}
+          {/* 3x3 face with 4 colored neighbor references */}
+          <div className="scanner-neighbor-wrap">
+            <span className="neighbor-pill">
+              <span className="edge-dot" style={{ backgroundColor: CUBE_COLOR_HEX[activeStep.neighbors.top.color] }} />
+              ↑ {FACE_SHORT_NAMES[activeStep.neighbors.top.face]} ({CUBE_COLOR_NAMES[activeStep.neighbors.top.color]})
+            </span>
+
+            <div className="scanner-neighbor-mid">
+              <span
+                className="neighbor-side-bar"
+                title={`Sinistra: ${FACE_SHORT_NAMES[activeStep.neighbors.left.face]}`}
+                style={{ backgroundColor: CUBE_COLOR_HEX[activeStep.neighbors.left.color] }}
+              />
+              <div className="single-face-grid">
+                {Array.from({ length: 9 }, (_, i) => {
+                  const idx = activeOffset + i;
+                  const color = facelets[idx] || 'W';
+                  const isCenter = i === 4;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => onFaceletClick(idx)}
+                      className={`single-face-cell ${isCenter ? 'is-center' : ''}`}
+                      style={{ backgroundColor: CUBE_COLOR_HEX[color] }}
+                      aria-label={`${activeFace} faccetta ${i + 1}: ${CUBE_COLOR_NAMES[color]}`}
+                    >
+                      {isCenter && <span className="net-cell-tag">{activeFace}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+              <span
+                className="neighbor-side-bar"
+                title={`Destra: ${FACE_SHORT_NAMES[activeStep.neighbors.right.face]}`}
+                style={{ backgroundColor: CUBE_COLOR_HEX[activeStep.neighbors.right.color] }}
+              />
+            </div>
+
+            <span className="neighbor-pill">
+              <span className="edge-dot" style={{ backgroundColor: CUBE_COLOR_HEX[activeStep.neighbors.bottom.color] }} />
+              ↓ {FACE_SHORT_NAMES[activeStep.neighbors.bottom.face]} ({CUBE_COLOR_NAMES[activeStep.neighbors.bottom.color]})
+            </span>
           </div>
 
-          <div className="scanner-face-pills" style={{ width: '100%' }}>
-            {SINGLE_FACE_ORDER.map((f, idx) => (
+          {onRotateFace && (
+            <div className="scanner-rotate-row">
               <button
-                key={f}
                 type="button"
-                className={`face-pill ${idx === activeFaceIdx ? 'is-current' : ''}`}
-                onClick={() => setActiveFaceIdx(idx)}
+                className="btn btn-outlined btn-sm"
+                style={{ flex: 1 }}
+                onClick={() => onRotateFace(activeFace, -1)}
+              >
+                <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                <span>Ruota -90°</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-outlined btn-sm"
+                style={{ flex: 1 }}
+                onClick={() => onRotateFace(activeFace, 1)}
+              >
+                <RotateCw className="w-4 h-4" aria-hidden="true" />
+                <span>Ruota +90°</span>
+              </button>
+            </div>
+          )}
+
+          <div className="face-pills-row">
+            {SCAN_FACE_ORDER.map((face, i) => (
+              <button
+                key={face}
+                type="button"
+                className={`face-pill-btn ${i === activeFaceIdx ? 'is-active' : ''}`}
+                onClick={() => setActiveFaceIdx(i)}
               >
                 <span
-                  className="color-dot-xs"
-                  style={{ backgroundColor: CUBE_COLOR_HEX[facelets[FACE_OFFSETS[f] + 4]] }}
+                  className="face-pill-dot"
+                  style={{ backgroundColor: CUBE_COLOR_HEX[facelets[FACE_OFFSETS[face] + 4] || 'W'] }}
                 />
-                <span>{f}</span>
+                <span>{face}</span>
               </button>
             ))}
           </div>
         </div>
-      )}
-
-      {/* Full 2D Cross Net View */}
-      {viewMode === 'net' && (
-        <div className="net-scroll" role="region" aria-label="Rete 2D del cubo" tabIndex={0}>
-          <div className="net-layout">
+      ) : (
+        <div className="net-scroll-wrap">
+          <div className="net-cross-grid">
             {renderNetFace('U', 2, 1)}
             {renderNetFace('L', 1, 2)}
             {renderNetFace('F', 2, 2)}

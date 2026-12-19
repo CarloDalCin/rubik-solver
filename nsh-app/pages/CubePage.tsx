@@ -79,9 +79,10 @@ export function CubePage() {
       }}
       disabled={isBusy()}
       accessibilityLabel="Ripristina cubo risolto"
-      class="px-3 py-1.5 rounded-full active:opacity-60 disabled:opacity-40"
+      android={{ ripple: { color: "rgba(0,106,98,0.16)" } }}
+      class="px-3.5 py-2 rounded-full bg-surface-container active:opacity-75 disabled:opacity-40"
     >
-      <Text class="text-sm font-semibold text-primary">Reset</Text>
+      <Text class="text-xs font-semibold text-primary">Reset</Text>
     </BaseButton>
   );
 
@@ -92,7 +93,7 @@ export function CubePage() {
       header={<PageHeader title="Rubik Solver" trailing={resetAction()} />}
       headerRight={resetAction()}
     >
-      <Scroll class="flex-1 bg-background" contentClass="px-4 pt-3 pb-28 gap-4 max-w-[760px] w-full self-center">
+      <Scroll class="flex-1 bg-background" contentClass="px-4 pt-2 pb-28 gap-4 max-w-[760px] w-full self-center">
         {/* 3D Interactive Cube Stage */}
         <CubeCanvas3D
           facelets={displayedFacelets}
@@ -105,12 +106,12 @@ export function CubePage() {
           height={295}
         />
 
-        {/* Primary Action Strip */}
+        {/* M3 Primary Action Strip */}
         <View class="gap-2.5">
           <AppButton
             label={isSolving() ? "Calcolo soluzione..." : isScrambling() ? `Mescolo... ${currentScrambleMove() ?? ""}` : "Risolvi Cubo"}
             icon="sparkles"
-            variant="success"
+            variant="primary"
             size="lg"
             class="w-full"
             disabled={!validation().isValid || isBusy()}
@@ -124,7 +125,7 @@ export function CubePage() {
             <AppButton
               label="Scansiona"
               icon="camera"
-              variant="secondary"
+              variant="tonal"
               size="md"
               class="flex-1"
               disabled={isBusy()}
@@ -148,22 +149,22 @@ export function CubePage() {
           </View>
         </View>
 
-        {/* Validation Warning when invalid */}
+        {/* Validation Warning when invalid (M3 Error Container) */}
         <If when={!validation().isValid}>
-          <Card class="border-destructive/40 bg-destructive/10">
+          <Card variant="filled" class="bg-destructive-container">
             <View class="flex-row items-start gap-2.5">
               <Image
-                src={svgDataUri("alert", token("destructive"))}
+                src={svgDataUri("alert", token("destructive-container-foreground"))}
                 style={{ width: 18, height: 18, marginTop: 1 }}
               />
-              <View class="flex-1 gap-1">
-                <Text class="text-sm font-semibold text-destructive">Configurazione non valida</Text>
-                <Text class="text-xs text-foreground">
+              <View class="flex-1 gap-1.5">
+                <Text class="text-sm font-semibold text-destructive-container-foreground">Configurazione non valida</Text>
+                <Text class="text-xs text-destructive-container-foreground/85">
                   {validation().errors[0] ?? "Controlla i colori delle 6 facce."}
                 </Text>
                 <BaseButton
                   onPress={() => setActiveTab(2)}
-                  class="self-start mt-1 px-3 py-1.5 rounded-full bg-card border border-border active:opacity-70"
+                  class="self-start mt-0.5 px-3.5 py-1.5 rounded-full bg-card active:opacity-80"
                 >
                   <Text class="text-xs font-semibold text-primary">Correggi colori</Text>
                 </BaseButton>
@@ -185,7 +186,7 @@ export function CubePage() {
             const pct = () => (total() === 0 ? 100 : Math.round((idx() / total()) * 100));
 
             return (
-              <Card>
+              <Card variant="elevated">
                 <If
                   when={total() > 0}
                   else={

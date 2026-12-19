@@ -1,29 +1,27 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
+  Box,
   Camera,
-  CheckCircle2,
-  Compass,
-  Loader2,
   Palette,
   Shuffle,
   Sigma,
-  Sliders,
   Sparkles,
 } from 'lucide-react';
 import {
   AnimatingMove,
-  AppMode,
   CubeColor,
+  Face,
   FaceletState,
   MoveNotation,
   SolutionResult,
-  WorkbenchTab,
 } from './types/cube';
-import { SOLVED_FACELETS } from './utils/cubeConstants';
+import { FACE_OFFSETS, SOLVED_FACELETS } from './utils/cubeConstants';
 import { applyMove, generateScramble } from './utils/cubeState';
 import { validateCubeState } from './utils/cubeValidator';
 import { solveCube } from './utils/cubeSolver';
-import { initKociembaTables } from './utils/kociembaSolver';
+import { ensureKociembaTablesAsync } from './utils/kociembaSolver';
+import { rotateFaceGridCW } from './utils/scanOrientation';
 import { Header } from './components/Header';
 import { Cube3D } from './components/Cube3D';
 import { ColorPickerNet } from './components/ColorPickerNet';
@@ -31,22 +29,27 @@ import { ManualScrambleEditor } from './components/ManualScrambleEditor';
 import { ValidationBadge } from './components/ValidationBadge';
 import { SolverControls } from './components/SolverControls';
 import { LinearAlgebraPanel } from './components/LinearAlgebraPanel';
-import { CameraScannerModal } from './components/CameraScannerModal';
+import { CameraScannerView } from './components/CameraScannerModal';
+
+type AppNavTab = 'cube' | 'scanner' | 'colors' | 'algebra';
+
+const getInitialTheme = (): 'light' | 'dark' => {
+  if (typeof window === 'undefined') return 'light';
+  const saved = window.localStorage?.getItem('rubik-theme');
+  if (saved === 'light' || saved === 'dark') return saved;
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+};
 
 export default function App() {
-  const [appMode, setAppMode] = useState<AppMode>(() =>
-    typeof window !== 'undefined' && window.innerWidth < 680 ? 'simple' : 'full'
-  );
+  const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme);
+  const [activeNav, setActiveNav] = useState<AppNavTab>('cube');
   const [baseFacelets, setBaseFacelets] = useState<FaceletState>([...SOLVED_FACELETS]);
   const [selectedColor, setSelectedColor] = useState<CubeColor>('W');
-  const [activeTab, setActiveTab] = useState<WorkbenchTab>('editor');
-  const [showSimpleEditor, setShowSimpleEditor] = useState(false);
 
   const [scrambleSequence, setScrambleSequence] = useState('');
   const [isScrambling, setIsScrambling] = useState(false);
   const [currentScrambleMove, setCurrentScrambleMove] = useState('');
   const [isSolving, setIsSolving] = useState(false);
-  const [isScannerOpen, setIsScannerOpen] = useState(false);
 
   const [solution, setSolution] = useState<SolutionResult | null>(null);
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
@@ -54,15 +57,22 @@ export default function App() {
   const animCounterRef = useRef(1);
   const scrambleTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Pre-warm Kociemba pruning tables lazily on idle so solving is near-instant
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      window.localStorage?.setItem('rubik-theme', theme);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [theme]);
+
+  // Warm up Kociemba tables asynchronously on idle without blocking the main thread
   useEffect(() => {
     const timer = setTimeout(() => {
-      try {
-        initKociembaTables();
-      } catch {
+      ensureKociembaTablesAsync().catch(() => {
         // Fallback: initialized on demand inside solveCube
-      }
-    }, 300);
+      });
+    }, 350);
     return () => {
       clearTimeout(timer);
       if (scrambleTimerRef.current) clearInterval(scrambleTimerRef.current);
@@ -105,16 +115,35 @@ export default function App() {
     [selectedColor, isScrambling, isSolving]
   );
 
-  const runSolveOnState = useCallback((state: FaceletState) => {
+  const handleRotateFace = useCallback(
+    (face: Face, quarterTurns: number) => {
+      if (isScrambling || isSolving) return;
+      const offset = FACE_OFFSETS[face];
+      setSolution(null);
+      setCurrentStepIndex(0);
+      setBaseFacelets((prev) => {
+        const next = [...prev];
+        const rotated = rotateFaceGridCW(prev.slice(offset, offset + 9), quarterTurns);
+        for (let i = 0; i < 9; i++) {
+          next[offset + i] = rotated[i];
+        }
+        return next;
+      });
+    },
+    [isScrambling, isSolving]
+  );
+
+  const runSolveOnState = useCallback(async (state: FaceletState) => {
     setIsSolving(true);
-    setTimeout(() => {
+    try {
+      await ensureKociembaTablesAsync();
       const result = solveCube(state);
       setSolution(result);
       setCurrentStepIndex(0);
-      setActiveTab('solver');
-      setShowSimpleEditor(false);
+      setActiveNav('cube');
+    } finally {
       setIsSolving(false);
-    }, 20);
+    }
   }, []);
 
   const handleSolve = useCallback(() => {
@@ -124,6 +153,10 @@ export default function App() {
 
   const handleReset = useCallback(() => {
     if (isScrambling || isSolving) return;
+    if (scrambleTimerRef.current) {
+      clearInterval(scrambleTimerRef.current);
+      scrambleTimerRef.current = null;
+    }
     setBaseFacelets([...SOLVED_FACELETS]);
     setScrambleSequence('');
     setCurrentScrambleMove('');
@@ -141,19 +174,20 @@ export default function App() {
       setSolution(null);
       setCurrentStepIndex(0);
       setIsScrambling(true);
+      setActiveNav('cube');
 
       let currentState = [...SOLVED_FACELETS];
       setBaseFacelets(currentState);
 
       let idx = 0;
-      const tickMs = 155;
+      const tickMs = 150;
       scrambleTimerRef.current = setInterval(() => {
         if (idx < moves.length) {
           const move = moves[idx];
           setCurrentScrambleMove(move);
           currentState = applyMove(currentState, move);
           setBaseFacelets(currentState);
-          triggerAnimation(move, 130);
+          triggerAnimation(move, 125);
           idx++;
         } else {
           if (scrambleTimerRef.current) clearInterval(scrambleTimerRef.current);
@@ -188,6 +222,7 @@ export default function App() {
       setCurrentStepIndex(0);
       setCurrentScrambleMove(move);
       setBaseFacelets((prev) => applyMove(prev, move));
+      setActiveNav('cube');
       triggerAnimation(move, 190);
     },
     [isScrambling, isSolving, triggerAnimation]
@@ -211,18 +246,19 @@ export default function App() {
       setCurrentScrambleMove('');
       setSolution(null);
       setCurrentStepIndex(0);
-      setShowSimpleEditor(true);
       if (autoSolve) {
         runSolveOnState(scanned);
+      } else {
+        setActiveNav('colors');
       }
     },
     [runSolveOnState]
   );
 
-  // Keyboard step shortcuts when a solution is loaded
+  // Keyboard step shortcuts when viewing a solution
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isScannerOpen || !solution || !solution.isSolvable || solution.steps.length === 0) return;
+      if (activeNav !== 'cube' || !solution || !solution.isSolvable || solution.steps.length === 0) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
 
@@ -236,293 +272,197 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isScannerOpen, solution, currentStepIndex, handleStepChange]);
+  }, [activeNav, solution, currentStepIndex, handleStepChange]);
 
   const isBusy = isScrambling || isSolving;
 
-  const tabs: { id: WorkbenchTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'editor', label: 'Colori 2D', icon: <Palette className="w-3.5 h-3.5" aria-hidden="true" /> },
-    { id: 'scramble', label: 'Mosse', icon: <Shuffle className="w-3.5 h-3.5" aria-hidden="true" /> },
-    { id: 'algebra', label: 'Algebra', icon: <Sigma className="w-3.5 h-3.5" aria-hidden="true" /> },
-    { id: 'solver', label: 'Soluzione', icon: <Sliders className="w-3.5 h-3.5" aria-hidden="true" /> },
+  const navItems: { id: AppNavTab; label: string; icon: React.ReactNode }[] = [
+    { id: 'cube', label: 'Cubo', icon: <Box className="w-5 h-5" aria-hidden="true" /> },
+    { id: 'scanner', label: 'Scansiona', icon: <Camera className="w-5 h-5" aria-hidden="true" /> },
+    { id: 'colors', label: 'Colori', icon: <Palette className="w-5 h-5" aria-hidden="true" /> },
+    { id: 'algebra', label: 'Algebra', icon: <Sigma className="w-5 h-5" aria-hidden="true" /> },
   ];
 
   return (
-    <div className="app-shell">
-      <Header
-        appMode={appMode}
-        onModeChange={setAppMode}
-        onOpenScanner={() => setIsScannerOpen(true)}
-        onScramble={handleScramble}
-        onReset={handleReset}
-        onSolve={handleSolve}
-        isSolvable={validation.isValid}
-        isBusy={isBusy}
-      />
-
-      <main className="app-main">
-        {/* Scramble status banner */}
-        {(scrambleSequence || isSolving) && (
-          <div className="scramble-banner" role="status" aria-live="polite">
-            <div className="scramble-banner-label">
-              {isScrambling || isSolving ? (
-                <Loader2 className="w-4 h-4 icon-accent spin" aria-hidden="true" />
-              ) : (
-                <Compass className="w-4 h-4 icon-accent" aria-hidden="true" />
-              )}
-              <span>
-                {isSolving
-                  ? 'Calcolo soluzione ottimizzata (Kociemba Two-Phase)...'
-                  : isScrambling
-                  ? `Mescolamento in corso · ${currentScrambleMove}`
-                  : 'Sequenza applicata:'}
-              </span>
-            </div>
-            {scrambleSequence && <code className="scramble-code">{scrambleSequence}</code>}
-          </div>
-        )}
-
-        {/* SIMPLIFIED SMARTPHONE MODE */}
-        {appMode === 'simple' ? (
-          <div className="simple-layout">
-            <Cube3D
-              facelets={displayedFacelets}
-              selectedColor={selectedColor}
-              onStickerClick={handleFaceletClick}
-              animatingMove={animatingMove}
-              compact
-            />
-
-            <div className="simple-actions">
-              <button
-                type="button"
-                className="btn btn-secondary btn-lg"
-                onClick={() => setIsScannerOpen(true)}
-                disabled={isBusy}
-              >
-                <Camera className="w-5 h-5 icon-accent" aria-hidden="true" />
-                <span>Scansiona</span>
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-secondary btn-lg"
-                onClick={handleScramble}
-                disabled={isBusy}
-              >
-                <Shuffle className="w-5 h-5" aria-hidden="true" />
-                <span>Mescola</span>
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-accent btn-lg btn-solve-full"
-                onClick={handleSolve}
-                disabled={!validation.isValid || isBusy}
-              >
-                {isSolving ? (
-                  <Loader2 className="w-5 h-5 spin" aria-hidden="true" />
-                ) : (
-                  <Sparkles className="w-5 h-5" aria-hidden="true" />
-                )}
-                <span>{isSolving ? 'Calcolo in corso...' : 'Risolvi Cubo'}</span>
-              </button>
-            </div>
-
-            {solution && solution.isSolvable && !isScrambling && (
-              <SolverControls
-                solution={solution}
-                currentStepIndex={currentStepIndex}
-                onStepChange={handleStepChange}
-                simpleMode
-              />
-            )}
-
-            {solution && !solution.isSolvable && (
-              <ValidationBadge validation={{ isValid: false, errors: [solution.errorMessage || 'Errore nella risoluzione.'], warnings: [] }} compact />
-            )}
-
-            {!validation.isValid && <ValidationBadge validation={validation} compact />}
-
+    <div className="m3-app-shell">
+      {/* Material Design 3 Navigation Rail (desktop >= 860px) / Bottom Bar (mobile) */}
+      <nav className="m3-nav" aria-label="Navigazione principale">
+        {navItems.map((item) => {
+          const isActive = activeNav === item.id;
+          return (
             <button
+              key={item.id}
               type="button"
-              className="btn btn-ghost w-full"
-              onClick={() => setShowSimpleEditor((v) => !v)}
+              className={`m3-nav-item ${isActive ? 'is-active' : ''}`}
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => setActiveNav(item.id)}
             >
-              <Palette className="w-4 h-4" aria-hidden="true" />
-              <span>{showSimpleEditor ? 'Nascondi editor colori manuale' : 'Modifica colori manualmente'}</span>
+              <span className="m3-nav-pill">{item.icon}</span>
+              <span className="m3-nav-label">{item.label}</span>
             </button>
+          );
+        })}
+      </nav>
 
-            {showSimpleEditor && (
-              <section className="panel-card">
+      <div className="m3-content-frame">
+        <Header
+          theme={theme}
+          onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          onReset={handleReset}
+          isBusy={isBusy}
+        />
+
+        <main className="m3-main">
+          {activeNav === 'cube' && (
+            <section className="m3-page" aria-label="Vista Cubo 3D">
+              <div className="m3-stage-card">
+                <Cube3D
+                  facelets={displayedFacelets}
+                  selectedColor={selectedColor}
+                  onStickerClick={handleFaceletClick}
+                  animatingMove={animatingMove}
+                />
+              </div>
+
+              <div className="m3-action-stack">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-lg"
+                  style={{ width: '100%' }}
+                  onClick={handleSolve}
+                  disabled={!validation.isValid || isBusy}
+                >
+                  <Sparkles className="w-5 h-5" aria-hidden="true" />
+                  <span>
+                    {isSolving
+                      ? 'Calcolo soluzione...'
+                      : isScrambling
+                      ? `Mescolo... ${currentScrambleMove}`
+                      : 'Risolvi Cubo'}
+                  </span>
+                </button>
+
+                <div className="m3-action-pair">
+                  <button
+                    type="button"
+                    className="btn btn-tonal"
+                    style={{ flex: 1 }}
+                    onClick={() => setActiveNav('scanner')}
+                    disabled={isBusy}
+                  >
+                    <Camera className="w-4 h-4" aria-hidden="true" />
+                    <span>Scansiona</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outlined"
+                    style={{ flex: 1 }}
+                    onClick={handleScramble}
+                    disabled={isBusy}
+                  >
+                    <Shuffle className="w-4 h-4" aria-hidden="true" />
+                    <span>Mescola</span>
+                  </button>
+                </div>
+              </div>
+
+              {!validation.isValid && (
+                <div className="m3-alert-card is-error">
+                  <AlertCircle className="w-5 h-5" aria-hidden="true" />
+                  <div className="m3-alert-copy">
+                    <strong>Configurazione non valida</strong>
+                    <p>{validation.errors[0] || 'Controlla i colori delle 6 facce.'}</p>
+                    <button
+                      type="button"
+                      className="btn btn-tonal btn-sm"
+                      onClick={() => setActiveNav('colors')}
+                    >
+                      Correggi colori
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {solution && solution.isSolvable && !isScrambling && (
+                <div className="m3-card is-elevated">
+                  <SolverControls
+                    solution={solution}
+                    currentStepIndex={currentStepIndex}
+                    onStepChange={handleStepChange}
+                    simpleMode={false}
+                  />
+                </div>
+              )}
+
+              {scrambleSequence && !solution && (
+                <div className="m3-card is-filled">
+                  <span className="m3-eyebrow">Sequenza applicata</span>
+                  <code className="m3-mono-seq">{scrambleSequence}</code>
+                </div>
+              )}
+            </section>
+          )}
+
+          {activeNav === 'scanner' && (
+            <section className="m3-page" aria-label="Scanner Fotocamera Guidato">
+              <div className="m3-page-intro">
+                <h2>Scansione Guidata</h2>
+                <p>Segui la freccia di rotazione per inquadrare o fotografare le 6 facce con il giusto orientamento.</p>
+              </div>
+              <CameraScannerView
+                isActive={activeNav === 'scanner'}
+                onApplyScannedState={handleApplyScannedState}
+              />
+            </section>
+          )}
+
+          {activeNav === 'colors' && (
+            <section className="m3-page" aria-label="Editor Colori">
+              <ValidationBadge validation={validation} />
+              <div className="m3-card is-elevated">
                 <ColorPickerNet
                   facelets={baseFacelets}
                   selectedColor={selectedColor}
                   onSelectColor={setSelectedColor}
                   onFaceletClick={handleFaceletClick}
+                  onRotateFace={handleRotateFace}
                   colorCounts={validation.colorCounts || { W: 0, Y: 0, G: 0, B: 0, R: 0, O: 0 }}
                   defaultView="single"
                 />
-              </section>
-            )}
-          </div>
-        ) : (
-          /* FULL DESKTOP / STUDIO MODE */
-          <div className="studio-grid">
-            <div className="studio-left">
-              <Cube3D
-                facelets={displayedFacelets}
-                selectedColor={selectedColor}
-                onStickerClick={handleFaceletClick}
-                animatingMove={animatingMove}
-              />
-
-              {solution && solution.isSolvable && !isScrambling && (
-                <SolverControls
-                  solution={solution}
-                  currentStepIndex={currentStepIndex}
-                  onStepChange={handleStepChange}
-                />
-              )}
-            </div>
-
-            <div className="studio-right">
-              <div className="workbench-tablist" role="tablist" aria-label="Strumenti Cubo di Rubik">
-                {tabs.map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    id={`tab-${tab.id}`}
-                    aria-selected={activeTab === tab.id}
-                    onClick={() => setActiveTab(tab.id)}
-                    className="workbench-tab"
-                    disabled={isBusy && tab.id !== 'solver'}
-                  >
-                    {tab.icon}
-                    <span>{tab.label}</span>
-                  </button>
-                ))}
               </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-lg"
+                style={{ width: '100%' }}
+                onClick={handleSolve}
+                disabled={!validation.isValid || isBusy}
+              >
+                <Sparkles className="w-5 h-5" aria-hidden="true" />
+                <span>Risolvi questo cubo</span>
+              </button>
+            </section>
+          )}
 
-              <ValidationBadge validation={validation} />
-
-              <div role="tabpanel" aria-labelledby="tab-editor" hidden={activeTab !== 'editor'}>
-                <section className="panel-card">
-                  <div className="panel-head">
-                    <h2>
-                      <Palette className="w-4 h-4 icon-accent" aria-hidden="true" />
-                      Editor Colori
-                    </h2>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => setIsScannerOpen(true)}
-                      disabled={isBusy}
-                    >
-                      <Camera className="w-3.5 h-3.5 icon-accent" aria-hidden="true" />
-                      <span>Fotocamera</span>
-                    </button>
-                  </div>
-
-                  <ColorPickerNet
-                    facelets={baseFacelets}
-                    selectedColor={selectedColor}
-                    onSelectColor={setSelectedColor}
-                    onFaceletClick={handleFaceletClick}
-                    colorCounts={validation.colorCounts || { W: 0, Y: 0, G: 0, B: 0, R: 0, O: 0 }}
-                    defaultView="net"
-                  />
-                </section>
-              </div>
-
-              <div role="tabpanel" aria-labelledby="tab-scramble" hidden={activeTab !== 'scramble'}>
-                <ManualScrambleEditor
-                  onApplyScramble={handleApplyManualScramble}
-                  onQuickMove={handleQuickMove}
-                  disabled={isBusy}
-                />
-              </div>
-
-              <div role="tabpanel" aria-labelledby="tab-algebra" hidden={activeTab !== 'algebra'}>
+          {activeNav === 'algebra' && (
+            <section className="m3-page" aria-label="Algebra Lineare SO(3)">
+              <div className="m3-card is-elevated">
                 <LinearAlgebraPanel
                   activeMove={activeAlgebraMove}
                   onApplyMove={handleQuickMove}
                   disabled={isBusy}
                 />
               </div>
-
-              <div role="tabpanel" aria-labelledby="tab-solver" hidden={activeTab !== 'solver'}>
-                <section className="panel-card">
-                  <div className="panel-head">
-                    <h2>
-                      <CheckCircle2 className="w-4 h-4 icon-ok" aria-hidden="true" />
-                      Dettagli Soluzione
-                    </h2>
-                    {solution?.algorithm && <span className="meta-pill">{solution.algorithm}</span>}
-                  </div>
-
-                  {solution && solution.isSolvable ? (
-                    <>
-                      <div className="stats-grid">
-                        <div className="stat-tile">
-                          <div className="stat-val">{solution.totalMoves}</div>
-                          <div className="stat-lbl">Mosse totali</div>
-                        </div>
-                        <div className="stat-tile">
-                          <div className="stat-val">
-                            {solution.phase1Length ?? 0} + {solution.phase2Length ?? 0}
-                          </div>
-                          <div className="stat-lbl">Fase 1 + Fase 2</div>
-                        </div>
-                        <div className="stat-tile">
-                          <div className="stat-val">{solution.solveTimeMs ?? 0} ms</div>
-                          <div className="stat-lbl">Tempo calcolo</div>
-                        </div>
-                      </div>
-
-                      <div className="solution-code-box">
-                        {solution.moves.length > 0 ? solution.moves.join(' ') : 'Il cubo è già risolto.'}
-                      </div>
-
-                      <p className="subtle-note">
-                        Usa i tasti freccia Sinistra / Destra sulla tastiera o il player sotto il cubo 3D per avanzare passo-passo.
-                      </p>
-                    </>
-                  ) : solution && !solution.isSolvable ? (
-                    <p className="form-error">{solution.errorMessage}</p>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', alignItems: 'center', padding: '1rem 0', textAlign: 'center' }}>
-                      <p className="subtle-note">
-                        Premi <strong>Risolvi</strong> per calcolare una sequenza quasi ottimale con l&apos;algoritmo Kociemba Two-Phase.
-                      </p>
-                      <button
-                        type="button"
-                        className="btn btn-accent"
-                        onClick={handleSolve}
-                        disabled={!validation.isValid || isBusy}
-                      >
-                        <Sparkles className="w-4 h-4" aria-hidden="true" />
-                        <span>Risolvi Cubo</span>
-                      </button>
-                    </div>
-                  )}
-                </section>
+              <div className="m3-card is-filled">
+                <ManualScrambleEditor
+                  onApplyScramble={handleApplyManualScramble}
+                  onQuickMove={handleQuickMove}
+                  disabled={isBusy}
+                />
               </div>
-            </div>
-          </div>
-        )}
-      </main>
-
-      <footer className="app-footer">
-        Rubik 3D Solver · Kociemba Two-Phase · Algebra Lineare SO(3) · PWA Offline
-      </footer>
-
-      <CameraScannerModal
-        isOpen={isScannerOpen}
-        onClose={() => setIsScannerOpen(false)}
-        onApplyScannedState={handleApplyScannedState}
-      />
+            </section>
+          )}
+        </main>
+      </div>
     </div>
   );
 }
